@@ -1,4 +1,4 @@
-const CACHE_NAME = "la4-vocab-v5";
+const CACHE_NAME = "la4-vocab-v6";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

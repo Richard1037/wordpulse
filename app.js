@@ -314,13 +314,86 @@
     });
   }
 
-  /* ========== Letter-by-Letter Diff ========== */
+  /* ========== Letter-by-Letter Diff & Tolerant Matching ========== */
   function normalizeInput(s) {
     return String(s || "")
       .replace(/[’‘]/g, "'")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();
+  }
+
+  function normalizeLoose(s) {
+    return String(s || "")
+      .replace(/[’‘]/g, "'")
+      .replace(/\u2026|\.\.\./g, " ")
+      .replace(/\./g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function expandTargetVariants(targetRaw) {
+    const out = new Set();
+    const raw = String(targetRaw || "").trim();
+    out.add(normalizeLoose(raw));
+
+    // Step 1: expand optional (...) segments
+    let parenList = [raw];
+    let guard = 0;
+    while (guard < 8) {
+      let changed = false;
+      const next = [];
+      for (const item of parenList) {
+        const m = item.match(/\(([^)]*)\)/);
+        if (m) {
+          changed = true;
+          next.push(item.slice(0, m.index) + m[1] + item.slice(m.index + m[0].length));
+          next.push(item.slice(0, m.index) + item.slice(m.index + m[0].length));
+        } else {
+          next.push(item);
+        }
+      }
+      parenList = next.slice(0, 32);
+      if (!changed) break;
+      guard++;
+    }
+
+    // Step 2: expand slash alternatives tokenA/tokenB(/tokenC)
+    for (const pItem of parenList) {
+      let slashList = [pItem];
+      let sGuard = 0;
+      while (sGuard < 8) {
+        let changed = false;
+        const next = [];
+        for (const item of slashList) {
+          const m = item.match(/([^\s]+\/[^\s]+)/);
+          if (m) {
+            changed = true;
+            const opts = m[1].split("/").filter(Boolean);
+            for (const opt of opts) {
+              next.push(item.slice(0, m.index) + opt + item.slice(m.index + m[0].length));
+            }
+          } else {
+            next.push(item);
+          }
+        }
+        slashList = next.slice(0, 64);
+        if (!changed) break;
+        sGuard++;
+      }
+      slashList.forEach((v) => {
+        const n = normalizeLoose(v);
+        if (n) out.add(n);
+      });
+    }
+    return out;
+  }
+
+  function isSpellingMatch(typedRaw, targetRaw) {
+    const typed = normalizeLoose(typedRaw);
+    if (!typed) return false;
+    return expandTargetVariants(targetRaw).has(typed);
   }
 
   function buildCharDiff(typedRaw, targetRaw) {
@@ -614,7 +687,7 @@
     if (!wid || SESSION.spellChecked) return;
     const w = SESSION.wordMap.get(wid);
     const typed = $("spellInput").value;
-    const isCorrect = normalizeInput(typed) === normalizeInput(w.word);
+    const isCorrect = isSpellingMatch(typed, w.word);
     const st = SESSION.stats[wid];
 
     if (!isCorrect) {
@@ -627,6 +700,7 @@
     $("sDiffBox").innerHTML = isCorrect
       ? `<span class="diff-ok">✓ 拼写正确：${escapeHtml(w.word)}</span>`
       : buildCharDiff(typed, w.word);
+    $("btnOverrideCorrect").classList.toggle("hidden", isCorrect);
     $("sCorrectWord").textContent = w.word;
     $("sPhonetic").textContent = w.phonetic || "";
     if (w.example_en) {
@@ -648,6 +722,16 @@
     $("btnSpellSubmit").classList.add("hidden");
     playWordAudio(w);
     $("btnSpellNext").focus();
+  }
+
+  function overrideSpellAsCorrect() {
+    const wid = currentWordId();
+    if (!wid || !SESSION?.spellChecked || SESSION.lastSpellCorrect) return;
+    SESSION.stats[wid].spellErrors = Math.max(0, SESSION.stats[wid].spellErrors - 1);
+    SESSION.lastSpellCorrect = true;
+    finalizeWord(wid, SESSION.kind);
+    showToast("✓ 已纠正为拼对并结算");
+    nextAfterSpelling();
   }
 
   function nextAfterSpelling() {
@@ -1270,6 +1354,7 @@
     $("btnSpellReplay").addEventListener("click", () => playWordAudio(SESSION?.wordMap.get(currentWordId())));
     $("spellForm").addEventListener("submit", (e) => { e.preventDefault(); submitSpelling(); });
     $("btnSpellNext").addEventListener("click", nextAfterSpelling);
+    $("btnOverrideCorrect").addEventListener("click", overrideSpellAsCorrect);
 
     // Keyboard shortcuts on desktop
     document.addEventListener("keydown", (e) => {
