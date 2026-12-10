@@ -41,6 +41,10 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 .hidden { display: none !important; }
+button, a, input, select {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
 
 .app-shell {
   min-height: 100vh;
@@ -57,7 +61,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 20px;
+  padding: calc(10px + env(safe-area-inset-top)) 20px 10px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -173,7 +177,7 @@ html, body {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 18px 16px 88px;
+  padding: 18px 16px calc(88px + env(safe-area-inset-bottom));
   flex: 1;
 }
 .tab-panel { display: none; }
@@ -591,9 +595,24 @@ html, body {
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+.ios-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 @media (max-width: 720px) {
   .desk-nav { display: none; }
-  .topbar { padding: 10px 14px; }
+  .topbar { padding: calc(10px + env(safe-area-inset-top)) 14px 10px; }
+  .input-sm, .select-sm { font-size: 16px; }
   .stats-row { grid-template-columns: 1fr; gap: 8px; }
   .settings-grid, .filter-toolbar { grid-template-columns: 1fr; }
   .study-word { font-size: 28px; }

@@ -327,7 +327,7 @@
     queueIds.slice(0, count).forEach((id) => preloadWordAudio(wordMap.get(id)));
   }
 
-  async function playWordAudio(wordObj) {
+  function playWordAudio(wordObj) {
     if (!wordObj) return;
     if (activeAudio) {
       try { activeAudio.pause(); } catch (_) {}
@@ -345,15 +345,13 @@
     };
 
     const src = getAudioSrc(wordObj);
-    let playUrl = BLOB_CACHE.get(src);
-    if (!playUrl && INFLIGHT_AUDIO.has(src)) {
-      playUrl = await INFLIGHT_AUDIO.get(src);
-    }
-    if (!playUrl && wordObj.audio) {
+    const playUrl = BLOB_CACHE.get(src) || src;
+    if (!BLOB_CACHE.has(src) && wordObj.audio) {
       preloadWordAudio(wordObj);
     }
 
-    const audio = new Audio(playUrl || src);
+    // Play synchronously inside user gesture so iOS Safari never blocks playback
+    const audio = new Audio(playUrl);
     activeAudio = audio;
     audio.play().catch(() => {
       if (wordObj.audio) {
@@ -1440,6 +1438,7 @@
       document.documentElement.setAttribute("data-theme", next);
       USER_STATE.settings.theme = next;
       $("btnThemeToggle").textContent = next === "dark" ? "☀️" : "🌙";
+      if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", next === "dark" ? "#111827" : "#ffffff");
       saveState(false);
     });
 
@@ -1824,8 +1823,20 @@
 
   /* ========== Init ========== */
   async function init() {
-    document.documentElement.setAttribute("data-theme", USER_STATE.settings.theme || "light");
-    $("btnThemeToggle").textContent = USER_STATE.settings.theme === "dark" ? "☀️" : "🌙";
+    const theme = USER_STATE.settings.theme || "light";
+    document.documentElement.setAttribute("data-theme", theme);
+    $("btnThemeToggle").textContent = theme === "dark" ? "☀️" : "🌙";
+    if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", theme === "dark" ? "#111827" : "#ffffff");
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+    if (isIOS && !isStandalone && !localStorage.getItem("wp_ios_banner_dismissed")) {
+      $("iosInstallBanner")?.classList.remove("hidden");
+    }
+    $("btnDismissIosBanner")?.addEventListener("click", () => {
+      $("iosInstallBanner")?.classList.add("hidden");
+      localStorage.setItem("wp_ios_banner_dismissed", "1");
+    });
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").catch(() => {});

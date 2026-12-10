@@ -4,6 +4,7 @@
 
 - 在线演示：https://richard1037.github.io/wordpulse/
 - 📱 **Android 安装包直接下载**：https://github.com/Richard1037/wordpulse/releases/latest
+- 🍎 **iOS（iPhone / iPad）安装**：Safari 打开上方网址 → 点底部「分享 ⎋」→「添加到主屏幕」，即可全屏使用（支持离线与苹果图标适配）
 - 制作 Agent：**Google Antigravity**
 
 ---

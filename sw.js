@@ -1,10 +1,11 @@
-const CACHE_NAME = "wordpulse-v12";
+const CACHE_NAME = "wordpulse-v13";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./manifest.json",
+  "./icon-180.png",
   "./icon-192.png",
   "./icon-512.png",
   "./favicon.png",

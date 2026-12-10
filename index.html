@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#2563eb" />
+  <meta name="theme-color" id="metaThemeColor" content="#ffffff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="WordPulse" />
   <title>WordPulse</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
-  <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div class="app-shell">
@@ -41,6 +43,10 @@
 
     <!-- Main View Container -->
     <main class="main-wrap">
+      <div class="ios-banner hidden" id="iosInstallBanner">
+        <span>🍎 iPhone / iPad：点底部「分享 ⎋」→「添加到主屏幕」，即可全屏使用</span>
+        <button type="button" class="icon-btn" id="btnDismissIosBanner" title="不再提示">✕</button>
+      </div>
       <!-- TAB 1: HOME -->
       <section class="tab-panel active" id="tab-home">
         <div class="hero-grid">
@@ -469,6 +475,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>
