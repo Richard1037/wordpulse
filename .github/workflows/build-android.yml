@@ -1,0 +1,98 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Prepare web assets
+        run: npm run prepare-web
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Apply WordPulse launcher icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - << 'PY'
+          import os, glob
+          from PIL import Image
+
+          src = Image.open("icon-512.png").convert("RGBA")
+          res_dir = os.path.join("android", "app", "src", "main", "res")
+
+          # Remove adaptive icon XMLs so full-bleed rounded Style 2 PNG renders cleanly
+          for xml_path in glob.glob(os.path.join(res_dir, "mipmap-anydpi-v26", "*.xml")):
+              os.remove(xml_path)
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              d = os.path.join(res_dir, folder)
+              if not os.path.isdir(d):
+                  continue
+              resized = src.resize((sz, sz), Image.Resampling.LANCZOS)
+              for fname in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                  p = os.path.join(d, fname)
+                  if os.path.exists(p):
+                      resized.save(p, format="PNG")
+          print("Applied WordPulse launcher icons.")
+          PY
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../WordPulse-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordPulse-android-apk
+          path: WordPulse-android.apk
+
+      - name: Publish to GitHub Releases (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: WordPulse Android (Latest)
+          make_latest: true
+          files: WordPulse-android.apk
+          body: |
+            WordPulse Android APK（内置离线词库与美式发音，支持与网页端通过私有 GitHub Gist 无感双向同步）。
+            下载下方 `WordPulse-android.apk` 直接安装即可。

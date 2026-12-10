@@ -3,6 +3,7 @@
 **WordPulse** 是一款**纯前端、零后端依赖、可免费部署在 GitHub Pages** 的响应式背单词应用（支持电脑浏览器 + 手机 PWA 主屏幕安装）。代码本身**不绑定或硬编码任何默认教材**，通过可插拔的 `data/vocab.json` 词库包机制与多词库管理，你可以同时管理四六级、考研、雅思、托福或任意课程词表，每个词库各自拥有独立的考试日期与背诵计划。
 
 - 在线演示：https://richard1037.github.io/wordpulse/
+- 📱 **Android 安装包直接下载**：https://github.com/Richard1037/wordpulse/releases/latest
 - 制作 Agent：**Google Antigravity**
 
 ---
