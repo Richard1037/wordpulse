@@ -1192,18 +1192,24 @@
   /* ========== GitHub Gist Bidirectional Cloud Sync ========== */
   function updateSyncUI(statusLine, stateClass = "") {
     if ($("setSyncStatus") && statusLine) $("setSyncStatus").textContent = statusLine;
-    const dot = $("syncDot");
-    const txt = $("syncText");
-    dot.className = "sync-dot " + stateClass;
+    const ring = $("logoSyncRing");
+    const btn = $("btnSwitchDeck");
+    let cls = "ring-local";
+    let tip = "当前仅本地保存 · 点击切换或管理词库";
     if (!USER_STATE.settings.gistToken) {
-      txt.textContent = "仅本地";
+      cls = "ring-local";
     } else if (stateClass === "busy") {
-      txt.textContent = "同步中…";
+      cls = "ring-busy";
+      tip = "正在云同步… · 点击切换或管理词库";
     } else if (stateClass === "err") {
-      txt.textContent = "同步失败";
+      cls = "ring-err";
+      tip = "云同步失败 · 点击切换或管理词库";
     } else {
-      txt.textContent = "已同步 ✓";
+      cls = "ring-ok";
+      tip = "已与云端同步 ✓ · 点击切换或管理词库";
     }
+    if (ring) ring.className = "logo-ring " + cls;
+    if (btn) btn.title = tip;
   }
 
   function mergeStates(local, remote) {

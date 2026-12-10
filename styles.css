@@ -73,6 +73,33 @@ html, body {
   transition: background 0.15s;
 }
 .brand-btn:hover { background: var(--surface-2); }
+.logo-ring {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 12px;
+  border: 2.5px solid var(--border);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.logo-ring.ring-ok {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2px var(--ok-soft);
+}
+.logo-ring.ring-busy {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+  animation: pulseRing 1.2s infinite;
+}
+.logo-ring.ring-err {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+.logo-ring.ring-local {
+  border-color: var(--border);
+}
+@keyframes pulseRing {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
 .deck-opt {
   display: flex;
   justify-content: space-between;

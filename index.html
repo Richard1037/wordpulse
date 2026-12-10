@@ -9,14 +9,16 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
       <button type="button" class="brand brand-btn" id="btnSwitchDeck" title="点击切换或管理词库">
-        <img src="icon-192.png" alt="WordPulse" class="brand-logo" />
+        <span class="logo-ring ring-local" id="logoSyncRing">
+          <img src="icon-192.png" alt="WordPulse" class="brand-logo" />
+        </span>
         <div>
           <div class="brand-title">WordPulse</div>
           <div class="brand-sub" id="topDeckLabel">加载中… ▾</div>
@@ -32,10 +34,6 @@
       </nav>
 
       <div class="top-actions">
-        <button class="sync-pill" id="btnQuickSync" title="点击立即双向云同步">
-          <span class="sync-dot" id="syncDot"></span>
-          <span id="syncText">仅本地</span>
-        </button>
         <button class="icon-btn" id="btnOpenGuide" title="新手指引与 AI 一键部署提示词">❓</button>
         <button class="icon-btn" id="btnThemeToggle" title="切换浅色/深色主题">🌙</button>
       </div>
@@ -462,6 +460,7 @@
       </div>
       <div class="form-stack">
         <div id="deckSwitchList" class="groups-manager-list"></div>
+        <button class="btn btn-ghost btn-sm" id="btnQuickSync">☁️ 立即双向云同步</button>
         <button class="btn btn-ghost btn-sm" id="btnManageDecksFromModal">⚙️ 新建或管理词库…</button>
       </div>
     </div>
@@ -470,6 +469,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>
