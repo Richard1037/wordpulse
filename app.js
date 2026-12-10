@@ -254,6 +254,34 @@
       .trim();
   }
 
+  const AUDIO_CACHE = new Map();
+
+  function getAudioSrc(wordObj) {
+    return wordObj.audio
+      ? wordObj.audio
+      : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanTtsText(wordObj.word))}&type=2`;
+  }
+
+  function preloadWordAudio(wordObj) {
+    if (!wordObj) return null;
+    const src = getAudioSrc(wordObj);
+    if (AUDIO_CACHE.has(src)) return AUDIO_CACHE.get(src);
+    if (AUDIO_CACHE.size >= 60) {
+      const oldest = AUDIO_CACHE.keys().next().value;
+      AUDIO_CACHE.delete(oldest);
+    }
+    const audio = new Audio(src);
+    audio.preload = "auto";
+    try { audio.load(); } catch (_) {}
+    AUDIO_CACHE.set(src, audio);
+    return audio;
+  }
+
+  function preloadUpcoming(queueIds, wordMap, count = 5) {
+    if (!Array.isArray(queueIds) || !wordMap) return;
+    queueIds.slice(0, count).forEach((id) => preloadWordAudio(wordMap.get(id)));
+  }
+
   function playWordAudio(wordObj) {
     if (!wordObj) return;
     if (activeAudio) {
@@ -271,11 +299,9 @@
       }
     };
 
-    const src = wordObj.audio
-      ? wordObj.audio
-      : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanTtsText(wordObj.word))}&type=2`;
-
-    const audio = new Audio(src);
+    const src = getAudioSrc(wordObj);
+    const audio = preloadWordAudio(wordObj) || new Audio(src);
+    try { audio.currentTime = 0; } catch (_) {}
     activeAudio = audio;
     audio.play().catch(() => {
       if (wordObj.audio) {
@@ -341,8 +367,13 @@
     });
     const brandNew = plan.unlearnedQueue.filter((w) => !meaningDone.includes(w));
 
-    const resumed = meaningDone.slice(0, plan.batchSize);
-    const needMore = Math.max(0, plan.batchSize - resumed.length);
+    const remainToday = Math.max(0, plan.todayTarget - plan.todayLearned);
+    const targetSize = (plan.todayTarget > 0 && remainToday > 0)
+      ? Math.min(remainToday, plan.unlearnedQueue.length)
+      : Math.min(plan.batchSize, plan.unlearnedQueue.length);
+
+    const resumed = meaningDone.slice(0, targetSize);
+    const needMore = Math.max(0, targetSize - resumed.length);
     const fresh = brandNew.slice(0, needMore);
     const batch = [...resumed, ...fresh];
 
@@ -389,6 +420,7 @@
       };
       showToast(`上次词义已全部通过，直接进入拼写闭环 (${resumed.length} 词)`);
     }
+    preloadUpcoming(SESSION.phase === "meaning" ? SESSION.meaningQueue : SESSION.spellingQueue, SESSION.wordMap, 5);
     switchTab("study");
     renderStudy();
   }
@@ -418,6 +450,7 @@
       revealed: false,
       spellChecked: false,
     };
+    preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 5);
     switchTab("study");
     renderStudy();
   }
@@ -746,7 +779,10 @@
       $("studyCounter").textContent = `${SESSION.completed.length} 词`;
       $("studyProgressBar").style.width = "100%";
 
-      $("sumTitle").textContent = SESSION.kind === "new" ? "本组新词闭环完成！" : "本轮复习完成！";
+      const plan = computePlan();
+      const remainToday = Math.max(0, plan.todayTarget - plan.todayLearned);
+      const nextBtn = $("btnNextBatch");
+
       $("sumSub").textContent = `共巩固 ${SESSION.completed.length} 个词，动态规划与记忆熟悉度已实时更新`;
       $("sumList").innerHTML = SESSION.completed.map((item) => `
         <div class="sum-row">
@@ -755,8 +791,21 @@
         </div>
       `).join("");
 
-      const plan = computePlan();
-      $("btnNextBatch").classList.toggle("hidden", plan.remainingUnlearned === 0);
+      if (SESSION.kind === "new" && plan.todayTarget > 0 && remainToday > 0) {
+        $("sumTitle").textContent = `本轮完成，今日还差 ${remainToday} 词`;
+        nextBtn.textContent = `继续学习（今日还差 ${remainToday} 词）`;
+        nextBtn.className = "btn btn-accent";
+      } else if (SESSION.kind === "new" && plan.todayTarget > 0 && remainToday === 0) {
+        $("sumTitle").textContent = "🎉 今日任务已达标！";
+        nextBtn.textContent = `超量加练：再来一组 (+${Math.min(plan.batchSize, plan.remainingUnlearned)} 词)`;
+        nextBtn.className = "btn btn-ok";
+      } else {
+        $("sumTitle").textContent = SESSION.kind === "new" ? "本组加练完成！" : "本轮复习完成！";
+        nextBtn.textContent = `再来一组 (+${Math.min(plan.batchSize, plan.remainingUnlearned)} 词)`;
+        nextBtn.className = "btn btn-accent";
+      }
+
+      nextBtn.classList.toggle("hidden", plan.remainingUnlearned === 0);
       $("btnGoReviewAfter").classList.toggle("hidden", plan.dueWords.length === 0);
       $("btnGoReviewAfter").textContent = `去复习到期词 (${plan.dueWords.length})`;
       return;
@@ -777,14 +826,17 @@
       showSpelling = false;
       remaining = SESSION.meaningQueue.length;
       $("studyModeBadge").textContent = "新词 · 1. 词义过关";
+      preloadUpcoming(SESSION.meaningQueue, SESSION.wordMap, 5);
     } else if (SESSION.phase === "spelling") {
       showSpelling = true;
       remaining = SESSION.spellingQueue.length;
       $("studyModeBadge").textContent = "新词 · 2. 拼写闭环";
+      preloadUpcoming(SESSION.spellingQueue, SESSION.wordMap, 5);
     } else {
       remaining = SESSION.reviewQueue.length;
       showSpelling = grp?.spelling !== false;
       $("studyModeBadge").textContent = `${SESSION.label || "到期复习"} · ${showSpelling ? "拼写" : "词义"}`;
+      preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 5);
     }
 
     $("studyCounter").textContent = `本轮剩余 ${remaining} 词`;
