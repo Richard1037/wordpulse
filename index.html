@@ -1,17 +1,35 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="editorial">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" id="metaThemeColor" content="#ffffff" />
+  <meta name="theme-color" id="metaThemeColor" content="#F5F2EB" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" id="metaAppleStatus" content="default" />
   <meta name="apple-mobile-web-app-title" content="WordPulse" />
   <title>WordPulse</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get("theme");
+        var raw = q || localStorage.getItem("wordpulse_theme_fast") || "editorial";
+        if (raw === "light") raw = "editorial";
+        if (raw === "dark") raw = "atelier";
+        if (raw !== "editorial" && raw !== "atelier" && raw !== "porcelain") raw = "editorial";
+        document.documentElement.setAttribute("data-theme", raw);
+        var mc = document.getElementById("metaThemeColor");
+        if (mc) mc.setAttribute("content", raw === "atelier" ? "#0E0F11" : (raw === "porcelain" ? "#F6F6F4" : "#F5F2EB"));
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <div class="app-shell">
@@ -36,17 +54,48 @@
       </nav>
 
       <div class="top-actions">
-        <button class="icon-btn" id="btnOpenGuide" title="新手指引与 AI 一键部署提示词">❓</button>
-        <button class="icon-btn" id="btnThemeToggle" title="切换浅色/深色主题">🌙</button>
+        <button class="icon-btn" id="btnOpenGuide" title="新手指引与 AI 一键部署提示词" aria-label="新手指引">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.8.8c0 1.6-2.3 2-2.3 3.4"/><circle cx="12" cy="17" r="0.7" fill="currentColor" stroke="none"/></svg>
+        </button>
+
+        <div class="theme-switcher-wrap">
+          <button class="icon-btn theme-btn" id="btnThemeToggle" title="切换界面风格" aria-label="切换界面风格" aria-expanded="false">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 7l6.5 3.5"/><path d="M12 12l7 4"/><path d="M12 17l4.5 2.5"/></svg>
+          </button>
+          <div class="theme-popover hidden" id="themePopover" role="menu" aria-label="选择界面风格">
+            <div class="theme-pop-head">界面风格 · Theme</div>
+            <button type="button" class="theme-pop-item" data-theme-pick="editorial">
+              <span class="swatch-pair"><i style="background:#F5F2EB"></i><i style="background:#1B4332"></i></span>
+              <span class="theme-pop-meta"><strong>纸感编辑</strong><small>Editorial Paper</small></span>
+              <svg class="ico check-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            </button>
+            <button type="button" class="theme-pop-item" data-theme-pick="atelier">
+              <span class="swatch-pair"><i style="background:#0E0F11"></i><i style="background:#C8A26A"></i></span>
+              <span class="theme-pop-meta"><strong>暗夜书房</strong><small>Nocturnal Atelier</small></span>
+              <svg class="ico check-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            </button>
+            <button type="button" class="theme-pop-item" data-theme-pick="porcelain">
+              <span class="swatch-pair"><i style="background:#F6F6F4"></i><i style="background:#18181B"></i></span>
+              <span class="theme-pop-meta"><strong>素瓷极简</strong><small>Porcelain Zen</small></span>
+              <svg class="ico check-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
     <!-- Main View Container -->
     <main class="main-wrap">
       <div class="ios-banner hidden" id="iosInstallBanner">
-        <span>🍎 iPhone / iPad：点底部「分享 ⎋」→「添加到主屏幕」，即可全屏使用</span>
-        <button type="button" class="icon-btn" id="btnDismissIosBanner" title="不再提示">✕</button>
+        <span class="ios-banner-text">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>
+          iPhone / iPad：点底部「分享」→「添加到主屏幕」，即可全屏使用
+        </span>
+        <button type="button" class="icon-btn" id="btnDismissIosBanner" title="不再提示" aria-label="关闭提示">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
+
       <!-- TAB 1: HOME -->
       <section class="tab-panel active" id="tab-home">
         <div class="hero-grid">
@@ -91,7 +140,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card ledger-card">
           <div class="card-head">
             <div>
               <h3 class="card-title">分组推进进度</h3>
@@ -107,7 +156,7 @@
         <div id="studyEmptyState" class="card empty-study">
           <h3>当前没有进行中的学习轮次</h3>
           <p>点击下方按钮开启一组新词（先过词义，再自动解锁拼写闭环）或复习到期单词。</p>
-          <div class="cta-row" style="justify-content:center;margin-top:16px">
+          <div class="cta-row" style="justify-content:center;margin-top:18px">
             <button class="btn btn-primary" id="btnEmptyReview">开始复习</button>
             <button class="btn btn-accent" id="btnEmptyNew">学习一组新词</button>
           </div>
@@ -119,7 +168,13 @@
               <span class="pill" id="studyModeBadge">新词 · 词义阶段</span>
               <span class="study-counter" id="studyCounter">剩余 10 词</span>
             </div>
-            <button class="btn btn-ghost btn-sm" id="btnExitStudy">返回今日</button>
+            <div class="study-top-actions">
+              <button class="btn btn-ghost btn-sm hidden" id="btnUndoWord" title="返回到上一个单词（仅支持回滚一步）">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+                上一词
+              </button>
+              <button class="btn btn-ghost btn-sm" id="btnExitStudy">返回今日</button>
+            </div>
           </div>
 
           <div class="progress-track thin">
@@ -133,7 +188,10 @@
             <div class="study-phonetic-row">
               <span class="phonetic" id="mPhonetic"></span>
               <span class="pos-tag" id="mPos"></span>
-              <button class="audio-btn" id="btnMeaningAudio" title="播放美式发音 (Tab)">🔊 美音</button>
+              <button class="audio-btn" id="btnMeaningAudio" title="播放美式发音 (Tab)">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                美音
+              </button>
             </div>
 
             <div class="reveal-area hidden" id="mRevealArea">
@@ -147,7 +205,10 @@
 
             <div class="study-actions" id="mPreRevealActions">
               <button class="btn btn-primary btn-block" id="btnRevealMeaning">显示释义与例句 (空格)</button>
-              <button class="btn btn-ghost btn-sm" id="btnKillMeaning" title="极熟词直接毕业 (S=100)">⚡ 极熟斩词</button>
+              <button class="btn btn-ghost btn-sm" id="btnKillMeaning" title="极熟词直接毕业 (S=100)">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                极熟斩词
+              </button>
             </div>
 
             <div class="study-actions hidden" id="mPostRevealActions">
@@ -156,7 +217,10 @@
                 <button class="btn btn-warn" data-rate="fuzzy">2 · 模糊</button>
                 <button class="btn btn-ok" data-rate="know">3 · 认识</button>
               </div>
-              <button class="btn btn-ghost btn-sm" id="btnKillMeaning2">⚡ 极熟斩词 (S=100)</button>
+              <button class="btn btn-ghost btn-sm" id="btnKillMeaning2">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                极熟斩词 (S=100)
+              </button>
             </div>
           </div>
 
@@ -164,10 +228,16 @@
           <div class="card study-card hidden" id="spellingCard">
             <div class="word-badges" id="sBadges"></div>
             <div class="zh-meaning" id="sZh"></div>
-            <div class="study-phonetic-row" style="margin-top:6px">
+            <div class="study-phonetic-row" style="margin-top:8px">
               <span class="pos-tag" id="sPos"></span>
-              <button class="btn btn-ghost btn-xs" id="btnSpellHint">💡 首字母提示</button>
-              <button class="btn btn-ghost btn-xs" id="btnSpellAudioHint">🔊 听发音提示</button>
+              <button class="btn btn-ghost btn-xs" id="btnSpellHint">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>
+                首字母提示
+              </button>
+              <button class="btn btn-ghost btn-xs" id="btnSpellAudioHint">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                听发音提示
+              </button>
             </div>
             <div class="hint-preview hidden" id="sHintText"></div>
 
@@ -190,7 +260,9 @@
               <div class="correct-line">
                 <span class="correct-word" id="sCorrectWord"></span>
                 <span class="phonetic" id="sPhonetic"></span>
-                <button type="button" class="audio-btn" id="btnSpellReplay">🔊</button>
+                <button type="button" class="audio-btn" id="btnSpellReplay" aria-label="重播发音">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                </button>
               </div>
               <div class="score-delta" id="sScoreDelta"></div>
               <div class="ex-box hidden" id="sExBox">
@@ -199,15 +271,23 @@
               </div>
               <div class="study-actions" style="margin-top:14px">
                 <button type="button" class="btn btn-primary btn-block" id="btnSpellNext">下一题 (Enter)</button>
-                <button type="button" class="btn btn-ok btn-sm hidden" id="btnOverrideCorrect">✓ 算我拼对（纠正误判）</button>
-                <button type="button" class="btn btn-ghost btn-xs" id="btnKillSpell">⚡ 极熟斩词 (S=100)</button>
+                <button type="button" class="btn btn-ok btn-sm hidden" id="btnOverrideCorrect">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  算我拼对（纠正误判）
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnKillSpell">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  极熟斩词 (S=100)
+                </button>
               </div>
             </div>
           </div>
 
           <!-- Session Summary Card -->
           <div class="card study-card hidden" id="summaryCard">
-            <div class="summary-icon">🎉</div>
+            <div class="summary-icon">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 11 15 15.5 9.5"/></svg>
+            </div>
             <h2 class="card-title" id="sumTitle">本组学习完成！</h2>
             <p class="card-sub" id="sumSub"></p>
             <div class="summary-list" id="sumList"></div>
@@ -229,9 +309,18 @@
               <p class="card-sub" id="libSummary">共 812 词</p>
             </div>
             <div class="lib-actions">
-              <button class="btn btn-primary btn-sm" id="btnOpenAddWord">+ 添加单词</button>
-              <button class="btn btn-ghost btn-sm" id="btnOpenGroups">⚙ 管理分组</button>
-              <button class="btn btn-warn btn-sm" id="btnPracticeWeak">🎯 练薄弱/错词</button>
+              <button class="btn btn-primary btn-sm" id="btnOpenAddWord">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                添加单词
+              </button>
+              <button class="btn btn-ghost btn-sm" id="btnOpenGroups">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="8" cy="18" r="2" fill="var(--surface)"/></svg>
+                管理分组
+              </button>
+              <button class="btn btn-warn btn-sm" id="btnPracticeWeak">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+                练薄弱/错词
+              </button>
             </div>
           </div>
 
@@ -258,9 +347,53 @@
       <!-- TAB 4: SETTINGS & SYNC -->
       <section class="tab-panel" id="tab-settings">
         <div class="settings-grid">
+          <!-- UI Theme Selector Card -->
+          <div class="card card-span-2">
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 7l6.5 3.5"/><path d="M12 12l7 4"/></svg>
+              界面风格（支持三种模式实时切换）
+            </h3>
+            <p class="card-sub">三套视觉体系均已完整保留，随时切换并自动同步到当前设备</p>
+            <div class="theme-cards-grid">
+              <button type="button" class="theme-card-opt" data-theme-pick="editorial">
+                <div class="theme-preview-swatch" style="background:#F5F2EB;border-color:#D8D2C5">
+                  <span style="background:#1B4332"></span>
+                  <span style="background:#A63D2F"></span>
+                </div>
+                <div class="theme-card-info">
+                  <strong>纸感编辑 · Editorial</strong>
+                  <small>亚麻纸底、光学衬线体与书页分割线</small>
+                </div>
+              </button>
+              <button type="button" class="theme-card-opt" data-theme-pick="atelier">
+                <div class="theme-preview-swatch" style="background:#0E0F11;border-color:#2A2D34">
+                  <span style="background:#C8A26A"></span>
+                  <span style="background:#F3EFE6"></span>
+                </div>
+                <div class="theme-card-info">
+                  <strong>暗夜书房 · Atelier</strong>
+                  <small>哑光黑曜石、拉丝暖金与护眼夜读</small>
+                </div>
+              </button>
+              <button type="button" class="theme-card-opt" data-theme-pick="porcelain">
+                <div class="theme-preview-swatch" style="background:#F6F6F4;border-color:#DCDCD6">
+                  <span style="background:#18181B"></span>
+                  <span style="background:#2A7B72"></span>
+                </div>
+                <div class="theme-card-info">
+                  <strong>素瓷极简 · Porcelain</strong>
+                  <small>素瓷白纸卡、零渐变高克制留白</small>
+                </div>
+              </button>
+            </div>
+          </div>
+
           <!-- Deck Manager -->
           <div class="card">
-            <h3 class="card-title">📚 词库管理（独立规划）</h3>
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              词库管理（独立规划）
+            </h3>
             <p class="card-sub">每个词库独立拥有自己的考试日期、纯复习天数与背诵进度</p>
             <div class="form-stack">
               <label class="field-col">
@@ -283,7 +416,10 @@
 
           <!-- Exam & Planner Settings -->
           <div class="card">
-            <h3 class="card-title">📅 当前词库规划设置</h3>
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              当前词库规划设置
+            </h3>
             <p class="card-sub" id="setPlannerDeckSub">仅作用于当前词库</p>
             <div class="form-stack">
               <label class="field-row">
@@ -312,14 +448,20 @@
 
           <!-- Group Spelling & Plan Toggles -->
           <div class="card">
-            <h3 class="card-title">✍️ 分组拼写与规划开关</h3>
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              分组拼写与规划开关
+            </h3>
             <p class="card-sub">自定义哪些重要度档位在通过词义后必须完成拼写测试</p>
             <div id="setGroupSwitches" class="form-stack"></div>
           </div>
 
           <!-- GitHub Gist Cloud Sync -->
           <div class="card">
-            <h3 class="card-title">☁️ 电脑 ↔ 手机无感云同步（GitHub Gist）</h3>
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+              电脑 ↔ 手机无感云同步（GitHub Gist）
+            </h3>
             <p class="card-sub">填一次 GitHub Token（仅需 <code>gist</code> 权限），打开自动拉取合并、学完自动上传</p>
             <div class="form-stack">
               <label class="field-col">
@@ -340,10 +482,13 @@
           </div>
 
           <!-- Backup -->
-          <div class="card">
-            <h3 class="card-title">💾 本地备份与重置</h3>
+          <div class="card card-span-2">
+            <h3 class="card-title with-ico">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              本地备份与重置
+            </h3>
             <p class="card-sub">随时导出 JSON 进度备份，或在多设备间手动导入恢复</p>
-            <div class="cta-row">
+            <div class="cta-row" style="margin-top:12px">
               <button class="btn btn-ghost btn-sm" id="btnExportJson">导出进度 JSON</button>
               <button class="btn btn-ghost btn-sm" id="btnImportJson">导入进度 JSON</button>
               <input type="file" id="importFileInput" accept=".json" class="hidden" />
@@ -356,10 +501,22 @@
 
     <!-- Mobile Bottom Nav -->
     <nav class="mobile-nav" aria-label="移动端导航">
-      <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>今日</small></button>
-      <button class="mnav-btn" data-tab="study"><span>✏️</span><small>学习</small></button>
-      <button class="mnav-btn" data-tab="library"><span>📚</span><small>词库</small></button>
-      <button class="mnav-btn" data-tab="settings"><span>⚙️</span><small>设置</small></button>
+      <button class="mnav-btn active" data-tab="home">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <small>今日</small>
+      </button>
+      <button class="mnav-btn" data-tab="study">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <small>学习</small>
+      </button>
+      <button class="mnav-btn" data-tab="library">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <small>词库</small>
+      </button>
+      <button class="mnav-btn" data-tab="settings">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--surface)"/><circle cx="15" cy="12" r="2" fill="var(--surface)"/><circle cx="8" cy="18" r="2" fill="var(--surface)"/></svg>
+        <small>设置</small>
+      </button>
     </nav>
   </div>
 
@@ -368,7 +525,9 @@
     <div class="modal">
       <div class="modal-head">
         <h3>添加自定义单词</h3>
-        <button class="icon-btn" id="btnCloseAddWord">✕</button>
+        <button class="icon-btn" id="btnCloseAddWord" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="modal-tabs">
         <button class="chip active" data-addtab="single">单条添加</button>
@@ -402,7 +561,9 @@
     <div class="modal">
       <div class="modal-head">
         <h3>管理单词分组与背诵顺序</h3>
-        <button class="icon-btn" id="btnCloseGroups">✕</button>
+        <button class="icon-btn" id="btnCloseGroups" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="form-stack">
         <div class="inline-add">
@@ -418,8 +579,10 @@
   <div class="modal-backdrop hidden" id="guideModal">
     <div class="modal guide-modal">
       <div class="modal-head">
-        <h3>❓ 新手指引 · 部署与换词库</h3>
-        <button class="icon-btn" id="btnCloseGuide">✕</button>
+        <h3>新手指引 · 部署与换词库</h3>
+        <button class="icon-btn" id="btnCloseGuide" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <p class="card-sub" style="margin-bottom:10px">复制下方提示词发给你的个人 AI Agent（Antigravity / Cursor / Claude Code 等），即可全自动完成部署或更换词库。</p>
       <div class="modal-tabs">
@@ -434,7 +597,7 @@
 2. Fork 仓库 Richard1037/wordpulse 到我的 GitHub 账号下（或克隆后新建我自己的公开仓库并推送）。
 3. 通过 GitHub API 自动为我的仓库开启 GitHub Pages（main 分支根目录 /），并把最终可访问的 https://&lt;我的用户名&gt;.github.io/wordpulse/ 网址发给我。
 4. 顺便把带 gist 权限的 Token 复制到我的剪贴板，方便我在网页「设置」里粘贴绑定电脑与手机双向云同步。</pre>
-        <button class="btn btn-primary btn-sm" id="btnCopyPromptDeploy">📋 一键复制提示词 1</button>
+        <button class="btn btn-primary btn-sm" id="btnCopyPromptDeploy">一键复制提示词 1</button>
       </div>
 
       <div id="guideCustomPane" class="form-stack hidden">
@@ -443,7 +606,7 @@
 2. 为每个新词条生成简短好记的双语例句（目标词用 &lt;b&gt;...&lt;/b&gt; 高亮），并批量下载美式标准发音 MP3 放到 audio/ 目录（对应填好 audio 字段路径）。
 3. 如果我的分组名称与默认的 bold/regular/italic 不同，请同步更新 app.js 里的 DEFAULT_GROUPS（含各分组默认是否开启 spelling 与 inPlan）。
 4. 升级 sw.js 中的 CACHE_NAME 版本号，校验 data/vocab.json 与 audio/*.mp3 100% 匹配且 app.js 语法无误后，自动 commit 并 git push 到我的 GitHub 仓库触发 Pages 更新。</pre>
-        <button class="btn btn-primary btn-sm" id="btnCopyPromptCustom">📋 一键复制提示词 2</button>
+        <button class="btn btn-primary btn-sm" id="btnCopyPromptCustom">一键复制提示词 2</button>
       </div>
 
       <div id="guideManualPane" class="form-stack hidden">
@@ -461,13 +624,15 @@
   <div class="modal-backdrop hidden" id="deckSwitchModal">
     <div class="modal">
       <div class="modal-head">
-        <h3>📚 切换当前词库</h3>
-        <button class="icon-btn" id="btnCloseDeckSwitch">✕</button>
+        <h3>切换当前词库</h3>
+        <button class="icon-btn" id="btnCloseDeckSwitch" aria-label="关闭">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="form-stack">
         <div id="deckSwitchList" class="groups-manager-list"></div>
-        <button class="btn btn-ghost btn-sm" id="btnQuickSync">☁️ 立即双向云同步</button>
-        <button class="btn btn-ghost btn-sm" id="btnManageDecksFromModal">⚙️ 新建或管理词库…</button>
+        <button class="btn btn-ghost btn-sm" id="btnQuickSync">立即双向云同步</button>
+        <button class="btn btn-ghost btn-sm" id="btnManageDecksFromModal">新建或管理词库…</button>
       </div>
     </div>
   </div>
@@ -475,6 +640,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

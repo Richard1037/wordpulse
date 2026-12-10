@@ -12,8 +12,37 @@
     autoSync: true,
     gistToken: "",
     gistId: "",
-    theme: "light",
+    theme: "editorial",
   };
+
+  const THEME_META = {
+    editorial: { label: "纸感编辑", metaColor: "#F5F2EB", statusBar: "default" },
+    atelier: { label: "暗夜书房", metaColor: "#0E0F11", statusBar: "black-translucent" },
+    porcelain: { label: "素瓷极简", metaColor: "#F6F6F4", statusBar: "default" },
+  };
+
+  function normalizeTheme(t) {
+    if (t === "light") return "editorial";
+    if (t === "dark") return "atelier";
+    return THEME_META[t] ? t : "editorial";
+  }
+
+  function applyTheme(theme, persist = false) {
+    const t = normalizeTheme(theme);
+    const meta = THEME_META[t];
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("wordpulse_theme_fast", t); } catch (_) {}
+    if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", meta.metaColor);
+    if ($("metaAppleStatus")) $("metaAppleStatus").setAttribute("content", meta.statusBar);
+    $$("[data-theme-pick]").forEach((el) => {
+      el.classList.toggle("active", el.dataset.themePick === t);
+    });
+    if (persist) {
+      USER_STATE.settings.theme = t;
+      USER_STATE.settingsUpdatedAt = Date.now();
+      saveState(true);
+    }
+  }
 
   let BASE_VOCAB = [];
   let USER_STATE = loadState();
@@ -587,6 +616,65 @@
     return null;
   }
 
+  function saveUndoSnapshot(wid) {
+    if (!SESSION || !wid) return;
+    const w = SESSION.wordMap.get(wid);
+    const deckId = w?.deckId || getActiveDeck().id;
+    const today = todayStr();
+    const prevRec = USER_STATE.progress[wid];
+    SESSION.undoSnapshot = {
+      wid,
+      phase: SESSION.phase,
+      meaningQueue: [...(SESSION.meaningQueue || [])],
+      spellingQueue: [...(SESSION.spellingQueue || [])],
+      reviewQueue: [...(SESSION.reviewQueue || [])],
+      statsWid: structuredClone(SESSION.stats[wid]),
+      completedLen: SESSION.completed.length,
+      prevProgress: prevRec ? structuredClone(prevRec) : null,
+      prevDailyLog: USER_STATE.dailyLog[today],
+      prevDeckDailyLog: USER_STATE.dailyLogByDeck[deckId]?.[today],
+      deckId,
+      today,
+      prevResumeSpelling: Boolean(USER_STATE.resumeSpelling),
+    };
+  }
+
+  function undoLastWord() {
+    const snap = SESSION?.undoSnapshot;
+    if (!snap) return;
+    SESSION.phase = snap.phase;
+    if (SESSION.meaningQueue) SESSION.meaningQueue = [...snap.meaningQueue];
+    if (SESSION.spellingQueue) SESSION.spellingQueue = [...snap.spellingQueue];
+    if (SESSION.reviewQueue) SESSION.reviewQueue = [...snap.reviewQueue];
+    SESSION.stats[snap.wid] = structuredClone(snap.statsWid);
+    SESSION.completed.length = snap.completedLen;
+
+    if (snap.prevProgress) {
+      USER_STATE.progress[snap.wid] = structuredClone(snap.prevProgress);
+    } else {
+      delete USER_STATE.progress[snap.wid];
+    }
+
+    if (snap.prevDailyLog === undefined) delete USER_STATE.dailyLog[snap.today];
+    else USER_STATE.dailyLog[snap.today] = snap.prevDailyLog;
+
+    if (USER_STATE.dailyLogByDeck[snap.deckId]) {
+      if (snap.prevDeckDailyLog === undefined) delete USER_STATE.dailyLogByDeck[snap.deckId][snap.today];
+      else USER_STATE.dailyLogByDeck[snap.deckId][snap.today] = snap.prevDeckDailyLog;
+    }
+
+    USER_STATE.resumeSpelling = snap.prevResumeSpelling;
+    SESSION.revealed = false;
+    SESSION.spellChecked = false;
+    SESSION.lastSpellCorrect = false;
+    SESSION.undoSnapshot = null;
+
+    saveState(true);
+    renderStudy();
+    renderHome();
+    showToast("已回滚到上一个单词");
+  }
+
   function finalizeWord(wid, mode) {
     const w = SESSION.wordMap.get(wid);
     const st = SESSION.stats[wid];
@@ -647,6 +735,7 @@
   function advanceAfterMeaning(rate) {
     const wid = currentWordId();
     if (!wid) return;
+    saveUndoSnapshot(wid);
     const st = SESSION.stats[wid];
 
     if (SESSION.phase === "meaning") {
@@ -714,6 +803,7 @@
   function killCurrentWord() {
     const wid = currentWordId();
     if (!wid) return;
+    saveUndoSnapshot(wid);
     SESSION.stats[wid].killed = true;
     if (SESSION.phase === "meaning") {
       SESSION.meaningQueue.shift();
@@ -749,7 +839,7 @@
     }
     SESSION.revealed = false;
     SESSION.spellChecked = false;
-    showToast("⚡ 已斩词 (S = 100)");
+    showToast("已斩词 (S = 100)");
     renderStudy();
     renderHome();
   }
@@ -757,6 +847,7 @@
   function submitSpelling() {
     const wid = currentWordId();
     if (!wid || SESSION.spellChecked) return;
+    saveUndoSnapshot(wid);
     const w = SESSION.wordMap.get(wid);
     const typed = $("spellInput").value;
     const isCorrect = isSpellingMatch(typed, w.word);
@@ -931,6 +1022,7 @@
 
     $("studyEmptyState").classList.add("hidden");
     $("studyActiveArea").classList.remove("hidden");
+    if ($("btnUndoWord")) $("btnUndoWord").classList.toggle("hidden", !SESSION.undoSnapshot);
 
     if (SESSION.phase === "done") {
       $("meaningCard").classList.add("hidden");
@@ -948,7 +1040,7 @@
       $("sumList").innerHTML = SESSION.completed.map((item) => `
         <div class="sum-row">
           <span><strong>${escapeHtml(item.word.word)}</strong> <small style="color:var(--text-muted)">${escapeHtml(item.word.zh)}</small></span>
-          <span class="badge-tag ${sClass(item.newS)}">${item.killed ? "⚡已斩 S=100" : `S=${item.newS} · ${item.interval}天后`}</span>
+          <span class="badge-tag ${sClass(item.newS)}">${item.killed ? "已斩 S=100" : `S=${item.newS} · ${item.interval}天后`}</span>
         </div>
       `).join("");
 
@@ -957,7 +1049,7 @@
         nextBtn.textContent = `继续学习（今日还差 ${remainToday} 词）`;
         nextBtn.className = "btn btn-accent";
       } else if (SESSION.kind === "new" && plan.todayTarget > 0 && remainToday === 0) {
-        $("sumTitle").textContent = "🎉 今日任务已达标！";
+        $("sumTitle").textContent = "今日任务已达标！";
         nextBtn.textContent = `超量加练：再来一组 (+${Math.min(plan.batchSize, plan.remainingUnlearned)} 词)`;
         nextBtn.className = "btn btn-ok";
       } else {
@@ -1103,7 +1195,7 @@
             <div class="wr-zh">${escapeHtml(w.zh)}</div>
           </div>
           <div class="wr-right">
-            <button class="audio-btn" data-playid="${w.id}">🔊</button>
+            <button class="audio-btn" data-playid="${w.id}">美音</button>
             ${w.custom ? `<button class="btn btn-ghost btn-xs" data-delid="${w.id}">删</button>` : ""}
           </div>
         </div>
@@ -1432,14 +1524,35 @@
   function bindEvents() {
     $$(".nav-btn, .mnav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
-    $("btnThemeToggle").addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme");
-      const next = cur === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      USER_STATE.settings.theme = next;
-      $("btnThemeToggle").textContent = next === "dark" ? "☀️" : "🌙";
-      if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", next === "dark" ? "#111827" : "#ffffff");
-      saveState(false);
+    $("btnThemeToggle").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pop = $("themePopover");
+      if (!pop) return;
+      const open = pop.classList.toggle("hidden");
+      $("btnThemeToggle").setAttribute("aria-expanded", String(!open));
+    });
+    $$("[data-theme-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const picked = btn.dataset.themePick;
+        applyTheme(picked, true);
+        $("themePopover")?.classList.add("hidden");
+        $("btnThemeToggle")?.setAttribute("aria-expanded", "false");
+        showToast(`已切换至：${THEME_META[normalizeTheme(picked)].label}`);
+      });
+    });
+    document.addEventListener("click", (e) => {
+      const pop = $("themePopover");
+      if (!pop || pop.classList.contains("hidden")) return;
+      if (!e.target.closest(".theme-switcher-wrap")) {
+        pop.classList.add("hidden");
+        $("btnThemeToggle")?.setAttribute("aria-expanded", "false");
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        $("themePopover")?.classList.add("hidden");
+        $("btnThemeToggle")?.setAttribute("aria-expanded", "false");
+      }
     });
 
     $("btnQuickSync").addEventListener("click", () => syncWithGist(false));
@@ -1448,6 +1561,7 @@
     $("btnEmptyReview").addEventListener("click", () => startReviewSession());
     $("btnEmptyNew").addEventListener("click", () => startNewBatch());
     $("btnExitStudy").addEventListener("click", () => switchTab("home"));
+    $("btnUndoWord").addEventListener("click", undoLastWord);
     $("btnBackHome").addEventListener("click", () => { SESSION = null; switchTab("home"); });
     $("btnNextBatch").addEventListener("click", () => startNewBatch());
     $("btnGoReviewAfter").addEventListener("click", () => startReviewSession());
@@ -1823,10 +1937,8 @@
 
   /* ========== Init ========== */
   async function init() {
-    const theme = USER_STATE.settings.theme || "light";
-    document.documentElement.setAttribute("data-theme", theme);
-    $("btnThemeToggle").textContent = theme === "dark" ? "☀️" : "🌙";
-    if ($("metaThemeColor")) $("metaThemeColor").setAttribute("content", theme === "dark" ? "#111827" : "#ffffff");
+    const previewTheme = new URLSearchParams(window.location.search).get("theme");
+    applyTheme(previewTheme || USER_STATE.settings.theme || "editorial", false);
 
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const isStandalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
