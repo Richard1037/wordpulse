@@ -182,6 +182,10 @@
     return new Map(USER_STATE.groups.map((g) => [g.id, g]));
   }
 
+  function isFullyLearned(rec) {
+    return Boolean(rec && (rec.status === "learning" || rec.status === "mastered"));
+  }
+
   /* ========== Dynamic Planner & Due Queue ========== */
   function computePlan() {
     const today = todayStr();
@@ -193,7 +197,8 @@
     const gMap = getGroupMap();
     const allWords = getAllWords();
     const inPlanWords = allWords.filter((w) => gMap.get(w.group)?.inPlan !== false);
-    const unlearned = inPlanWords.filter((w) => !USER_STATE.progress[w.id] || USER_STATE.progress[w.id].status === "new");
+    const unlearned = inPlanWords.filter((w) => !isFullyLearned(USER_STATE.progress[w.id]));
+    const meaningDoneCount = inPlanWords.filter((w) => USER_STATE.progress[w.id]?.status === "meaning_done").length;
 
     const todayLearned = Number(USER_STATE.dailyLog[today] || 0);
     const remainingWithToday = unlearned.length + todayLearned;
@@ -204,7 +209,7 @@
     const dueWords = allWords
       .filter((w) => {
         const rec = USER_STATE.progress[w.id];
-        if (!rec || rec.status === "new") return false;
+        if (!isFullyLearned(rec)) return false;
         if (rec.S >= 100) return false;
         if (rec.due <= today) return true;
         // Pre-exam buffer: pull in all S < 85 words whose due >= examDate
@@ -217,8 +222,8 @@
         return sa - sb;
       });
 
-    const learnedTotal = allWords.filter((w) => USER_STATE.progress[w.id] && USER_STATE.progress[w.id].status !== "new").length;
-    const masteredHigh = allWords.filter((w) => (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
+    const learnedTotal = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id])).length;
+    const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
 
     return {
       today,
@@ -227,6 +232,7 @@
       inBufferPhase,
       todayLearned,
       todayTarget,
+      meaningDoneCount,
       remainingUnlearned: unlearned.length,
       unlearnedQueue: unlearned,
       dueWords,
@@ -324,23 +330,65 @@
   /* ========== Closed-Loop Study Engine ========== */
   function startNewBatch() {
     const plan = computePlan();
-    const batch = plan.unlearnedQueue.slice(0, plan.batchSize);
-    if (!batch.length) {
+    if (!plan.unlearnedQueue.length) {
       showToast("所有纳入规划的词已全部学完！");
       return;
     }
-    SESSION = {
-      kind: "new",
-      phase: "meaning",
-      batch,
-      meaningQueue: batch.map((w) => w.id),
-      spellingQueue: [],
-      stats: Object.fromEntries(batch.map((w) => [w.id, { meaningForgets: 0, meaningFuzzies: 0, spellErrors: 0, usedHint: false, killed: false }])),
-      completed: [],
-      wordMap: new Map(batch.map((w) => [w.id, w])),
-      revealed: false,
-      spellChecked: false,
-    };
+    const gMap = getGroupMap();
+    const meaningDone = plan.unlearnedQueue.filter((w) => {
+      const rec = USER_STATE.progress[w.id];
+      return rec?.status === "meaning_done" && gMap.get(w.group)?.spelling !== false;
+    });
+    const brandNew = plan.unlearnedQueue.filter((w) => !meaningDone.includes(w));
+
+    const resumed = meaningDone.slice(0, plan.batchSize);
+    const needMore = Math.max(0, plan.batchSize - resumed.length);
+    const fresh = brandNew.slice(0, needMore);
+    const batch = [...resumed, ...fresh];
+
+    const stats = {};
+    batch.forEach((w) => {
+      const rec = USER_STATE.progress[w.id];
+      stats[w.id] = {
+        meaningForgets: rec?.status === "meaning_done" ? (rec.meaningForgets || 0) : 0,
+        meaningFuzzies: rec?.status === "meaning_done" ? (rec.meaningFuzzies || 0) : 0,
+        spellErrors: 0,
+        usedHint: false,
+        killed: false,
+      };
+    });
+
+    if (fresh.length > 0) {
+      SESSION = {
+        kind: "new",
+        phase: "meaning",
+        batch,
+        meaningQueue: fresh.map((w) => w.id),
+        spellingQueue: [],
+        stats,
+        completed: [],
+        wordMap: new Map(batch.map((w) => [w.id, w])),
+        revealed: false,
+        spellChecked: false,
+      };
+      if (resumed.length > 0) {
+        showToast(`已无缝续接上次进度（${resumed.length} 词已过词义）`);
+      }
+    } else {
+      SESSION = {
+        kind: "new",
+        phase: "spelling",
+        batch,
+        meaningQueue: [],
+        spellingQueue: resumed.map((w) => w.id),
+        stats,
+        completed: [],
+        wordMap: new Map(batch.map((w) => [w.id, w])),
+        revealed: false,
+        spellChecked: false,
+      };
+      showToast(`上次词义已全部通过，直接进入拼写闭环 (${resumed.length} 词)`);
+    }
     switchTab("study");
     renderStudy();
   }
@@ -444,20 +492,25 @@
         st.meaningFuzzies += 1;
         SESSION.meaningQueue.splice(Math.min(2, SESSION.meaningQueue.length), 0, wid);
       } else {
-        // Passed meaning
-        if (SESSION.meaningQueue.length === 0) {
-          // Unlock spelling for groups with spelling=true
-          const gMap = getGroupMap();
-          const needSpell = SESSION.batch
-            .filter((w) => !SESSION.stats[w.id].killed && gMap.get(w.group)?.spelling !== false)
-            .map((w) => w.id);
+        // Passed meaning: persist immediately per word for cross-device resume
+        const gMap = getGroupMap();
+        const w = SESSION.wordMap.get(wid);
+        if (gMap.get(w.group)?.spelling === false) {
+          finalizeWord(wid, "new");
+        } else {
+          USER_STATE.progress[wid] = {
+            status: "meaning_done",
+            meaningForgets: st.meaningForgets,
+            meaningFuzzies: st.meaningFuzzies,
+            updatedAt: Date.now(),
+          };
+          saveState(true);
+        }
 
-          // Finalize words that do NOT need spelling immediately
-          SESSION.batch.forEach((w) => {
-            if (!SESSION.stats[w.id].killed && gMap.get(w.group)?.spelling === false) {
-              finalizeWord(w.id, "new");
-            }
-          });
+        if (SESSION.meaningQueue.length === 0) {
+          const needSpell = SESSION.batch
+            .filter((item) => !SESSION.stats[item.id].killed && gMap.get(item.group)?.spelling !== false && USER_STATE.progress[item.id]?.status === "meaning_done")
+            .map((item) => item.id);
 
           if (needSpell.length > 0) {
             SESSION.phase = "spelling";
@@ -498,13 +551,8 @@
       if (SESSION.meaningQueue.length === 0) {
         const gMap = getGroupMap();
         const needSpell = SESSION.batch
-          .filter((w) => !SESSION.stats[w.id].killed && gMap.get(w.group)?.spelling !== false)
+          .filter((w) => !SESSION.stats[w.id].killed && gMap.get(w.group)?.spelling !== false && USER_STATE.progress[w.id]?.status === "meaning_done")
           .map((w) => w.id);
-        SESSION.batch.forEach((w) => {
-          if (!SESSION.stats[w.id].killed && gMap.get(w.group)?.spelling === false) {
-            finalizeWord(w.id, "new");
-          }
-        });
         if (needSpell.length > 0) {
           SESSION.phase = "spelling";
           SESSION.spellingQueue = needSpell;
@@ -615,7 +663,7 @@
     $("homeTodayTarget").textContent = plan.todayTarget;
     $("homePlanHint").textContent = plan.inBufferPhase
       ? "纯复习期不再排新词"
-      : `距纯复习期 ${plan.daysLeftForNew} 天 · 尚余 ${plan.remainingUnlearned} 新词`;
+      : `距纯复习期 ${plan.daysLeftForNew} 天 · 尚余 ${plan.remainingUnlearned} 新词` + (plan.meaningDoneCount > 0 ? ` · ${plan.meaningDoneCount} 词待拼写` : "");
 
     $("homeDueCount").textContent = plan.dueWords.length;
     $("homeDueHint").textContent = plan.inBufferPhase ? "优先消灭 S < 85 薄弱词" : "按熟悉度 S 从低到高";
@@ -655,7 +703,7 @@
     // Group progress
     $("homeGroupList").innerHTML = USER_STATE.groups.map((g) => {
       const words = plan.allWords.filter((w) => w.group === g.id);
-      const learned = words.filter((w) => USER_STATE.progress[w.id] && USER_STATE.progress[w.id].status !== "new");
+      const learned = words.filter((w) => isFullyLearned(USER_STATE.progress[w.id]));
       const avgS = learned.length
         ? (learned.reduce((acc, w) => acc + (USER_STATE.progress[w.id]?.S || 0), 0) / learned.length).toFixed(1)
         : "0.0";
@@ -807,10 +855,10 @@
     const filtered = allWords.filter((w) => {
       if (gf !== "all" && w.group !== gf) return false;
       const rec = USER_STATE.progress[w.id];
-      if (sf === "new" && rec && rec.status !== "new") return false;
-      if (sf === "learning" && (!rec || rec.status === "new" || rec.S >= 85)) return false;
-      if (sf === "weak" && (!rec || rec.status === "new" || rec.S >= 50)) return false;
-      if (sf === "mastered" && (!rec || rec.S < 85)) return false;
+      if (sf === "new" && isFullyLearned(rec)) return false;
+      if (sf === "learning" && (!isFullyLearned(rec) || rec.S >= 85)) return false;
+      if (sf === "weak" && (!isFullyLearned(rec) || rec.S >= 50)) return false;
+      if (sf === "mastered" && (!isFullyLearned(rec) || rec.S < 85)) return false;
       if (sf === "lapsed" && (!rec || !rec.lapses)) return false;
       if (q && !w.word.toLowerCase().includes(q) && !w.zh.toLowerCase().includes(q)) return false;
       return true;
@@ -822,9 +870,11 @@
     $("wordList").innerHTML = slice.map((w) => {
       const rec = USER_STATE.progress[w.id];
       const grpName = gMap.get(w.group)?.name || w.group;
-      const sBadge = rec && rec.status !== "new"
+      const sBadge = isFullyLearned(rec)
         ? `<span class="badge-tag ${sClass(rec.S)}">S=${rec.S}</span>`
-        : `<span class="badge-tag">未学</span>`;
+        : rec?.status === "meaning_done"
+          ? `<span class="badge-tag s-mid">待拼写</span>`
+          : `<span class="badge-tag">未学</span>`;
       return `
         <div class="word-row">
           <div class="wr-main">
