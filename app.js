@@ -849,15 +849,11 @@
     const deck = plan.deck;
     const deckGroups = getDeckGroups(deck.id);
 
-    $("topExamBadge").textContent = `${deck.name} · 考期 ${deck.examDate} · 剩余 ${plan.daysToExam} 天`;
+    $("topDeckLabel").textContent = `${deck.name} ▾`;
     $("cdDays").textContent = plan.daysToExam;
     $("phasePill").textContent = plan.inBufferPhase ? "考前纯复习冲刺期" : "新词推进期";
     $("phasePill").className = plan.inBufferPhase ? "pill warn" : "pill";
     $("homeDateTitle").textContent = `${plan.today} · 今日任务`;
-
-    const deckSel = $("homeDeckSelect");
-    deckSel.innerHTML = USER_STATE.decks.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
-    deckSel.value = deck.id;
 
     $("homeTodayDone").textContent = plan.todayLearned;
     $("homeTodayTarget").textContent = plan.todayTarget;
@@ -1619,13 +1615,41 @@
       renderHome();
     });
 
-    // Deck switching & per-deck independent plan settings
-    $("homeDeckSelect").addEventListener("change", () => {
-      USER_STATE.activeDeckId = $("homeDeckSelect").value;
-      SESSION = null;
-      saveState(true);
-      renderHome();
+    // Deck switcher modal
+    const openDeckSwitchModal = () => {
+      const curId = getActiveDeck().id;
+      const today = todayStr();
+      $("deckSwitchList").innerHTML = USER_STATE.decks.map((d) => {
+        const dDays = Math.max(0, diffDays(today, d.examDate || USER_STATE.settings.examDate));
+        const isActive = d.id === curId;
+        return `
+          <button type="button" class="deck-opt ${isActive ? "active" : ""}" data-pickdeck="${d.id}">
+            <div>
+              <strong>${escapeHtml(d.name)}</strong>
+              <div style="font-size:12px;color:var(--text-muted)">考期 ${d.examDate} · 剩余 ${dDays} 天</div>
+            </div>
+            <span>${isActive ? "✓ 当前" : "切换 →"}</span>
+          </button>
+        `;
+      }).join("");
+      $$("[data-pickdeck]").forEach((b) => b.addEventListener("click", () => {
+        USER_STATE.activeDeckId = b.dataset.pickdeck;
+        SESSION = null;
+        $("deckSwitchModal").classList.add("hidden");
+        saveState(true);
+        renderHome();
+        showToast(`已切换到「${getActiveDeck().name}」`);
+      }));
+      $("deckSwitchModal").classList.remove("hidden");
+    };
+    $("btnSwitchDeck").addEventListener("click", openDeckSwitchModal);
+    $("btnCloseDeckSwitch").addEventListener("click", () => $("deckSwitchModal").classList.add("hidden"));
+    $("btnManageDecksFromModal").addEventListener("click", () => {
+      $("deckSwitchModal").classList.add("hidden");
+      switchTab("settings");
     });
+
+    // Per-deck independent plan settings
     $("setDeckName").addEventListener("change", () => {
       const deck = getActiveDeck();
       const val = $("setDeckName").value.trim();

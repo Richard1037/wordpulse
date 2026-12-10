@@ -62,6 +62,35 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
+.brand-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 4px 8px 4px 4px;
+  border-radius: 11px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s;
+}
+.brand-btn:hover { background: var(--surface-2); }
+.deck-opt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  font-size: 14px;
+}
+.deck-opt.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
 .brand-logo { width: 34px; height: 34px; border-radius: 9px; }
 .brand-title { font-weight: 800; font-size: 15px; }
 .brand-sub { font-size: 12px; color: var(--text-muted); }

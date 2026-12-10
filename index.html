@@ -9,19 +9,19 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
-      <div class="brand">
+      <button type="button" class="brand brand-btn" id="btnSwitchDeck" title="点击切换或管理词库">
         <img src="icon-192.png" alt="WordPulse" class="brand-logo" />
         <div>
           <div class="brand-title">WordPulse</div>
-          <div class="brand-sub" id="topExamBadge">加载中…</div>
+          <div class="brand-sub" id="topDeckLabel">加载中… ▾</div>
         </div>
-      </div>
+      </button>
 
       <!-- Desktop Nav -->
       <nav class="desk-nav" aria-label="主导航">
@@ -49,10 +49,7 @@
           <div class="card hero-card">
             <div class="card-head">
               <div>
-                <div class="deck-bar">
-                  <span class="pill" id="phasePill">新词推进期</span>
-                  <select id="homeDeckSelect" class="select-sm deck-select" title="切换当前背诵词库"></select>
-                </div>
+                <span class="pill" id="phasePill">新词推进期</span>
                 <h2 class="card-title" id="homeDateTitle">今日学习计划</h2>
               </div>
               <div class="countdown-box">
@@ -456,9 +453,23 @@
     </div>
   </div>
 
+  <!-- Modal: Deck Switcher -->
+  <div class="modal-backdrop hidden" id="deckSwitchModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>📚 切换当前词库</h3>
+        <button class="icon-btn" id="btnCloseDeckSwitch">✕</button>
+      </div>
+      <div class="form-stack">
+        <div id="deckSwitchList" class="groups-manager-list"></div>
+        <button class="btn btn-ghost btn-sm" id="btnManageDecksFromModal">⚙️ 新建或管理词库…</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
