@@ -633,13 +633,22 @@
 
     const newBtn = $("btnStartNew");
     if (plan.remainingUnlearned === 0) {
+      newBtn.className = "btn btn-ok btn-lg";
       newBtn.textContent = "新词已全部学完 ✓";
       newBtn.disabled = true;
-    } else if (plan.todayLearned >= plan.todayTarget && plan.todayTarget > 0) {
-      newBtn.textContent = `再来一组 (+${Math.min(plan.batchSize, plan.remainingUnlearned)} 词) 超量`;
+    } else if (plan.todayTarget > 0 && plan.todayLearned < plan.todayTarget) {
+      const remainToday = plan.todayTarget - plan.todayLearned;
+      newBtn.className = "btn btn-accent btn-lg";
+      newBtn.textContent = plan.todayLearned === 0
+        ? `开始学习（今日目标 ${plan.todayTarget} 词）`
+        : `继续学习（今日还差 ${remainToday} 词）`;
       newBtn.disabled = false;
     } else {
-      newBtn.textContent = `学习新词 (一组 ${Math.min(plan.batchSize, plan.remainingUnlearned)} 词)`;
+      newBtn.className = "btn btn-ok btn-lg";
+      const nextCount = Math.min(plan.batchSize, plan.remainingUnlearned);
+      newBtn.textContent = plan.todayTarget > 0
+        ? `今日已达标 ✓ · 再来一组 (+${nextCount} 词)`
+        : `再来一组 (+${nextCount} 词)`;
       newBtn.disabled = false;
     }
 
