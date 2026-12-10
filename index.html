@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>高阶英语4 · 动态背词</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="icon.svg" alt="LA4" class="brand-logo" />
+        <div>
+          <div class="brand-title">高阶英语 4 · 动态背词</div>
+          <div class="brand-sub" id="topExamBadge">距考试计算中…</div>
+        </div>
+      </div>
+
+      <!-- Desktop Nav -->
+      <nav class="desk-nav" aria-label="主导航">
+        <button class="nav-btn active" data-tab="home">今日</button>
+        <button class="nav-btn" data-tab="study">学习</button>
+        <button class="nav-btn" data-tab="library">词库</button>
+        <button class="nav-btn" data-tab="settings">设置</button>
+      </nav>
+
+      <div class="top-actions">
+        <button class="sync-pill" id="btnQuickSync" title="点击立即双向云同步">
+          <span class="sync-dot" id="syncDot"></span>
+          <span id="syncText">仅本地</span>
+        </button>
+        <button class="icon-btn" id="btnThemeToggle" title="切换浅色/深色主题">🌙</button>
+      </div>
+    </header>
+
+    <!-- Main View Container -->
+    <main class="main-wrap">
+      <!-- TAB 1: HOME -->
+      <section class="tab-panel active" id="tab-home">
+        <div class="hero-grid">
+          <div class="card hero-card">
+            <div class="card-head">
+              <div>
+                <span class="pill" id="phasePill">新词推进期</span>
+                <h2 class="card-title" id="homeDateTitle">今日学习计划</h2>
+              </div>
+              <div class="countdown-box">
+                <span class="cd-num" id="cdDays">--</span>
+                <span class="cd-label">天后考试</span>
+              </div>
+            </div>
+
+            <div class="stats-row">
+              <div class="stat-box">
+                <div class="stat-label">今日建议新词</div>
+                <div class="stat-val"><span id="homeTodayDone">0</span> <small>/ <span id="homeTodayTarget">0</span></small></div>
+                <div class="stat-hint" id="homePlanHint">正在计算动态规划…</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">今日待复习</div>
+                <div class="stat-val" id="homeDueCount">0</div>
+                <div class="stat-hint" id="homeDueHint">按熟悉度 S 从低到高</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-label">总体掌握率</div>
+                <div class="stat-val" id="homeMasteryRate">0%</div>
+                <div class="stat-hint" id="homeMasteredDetail">0 / 812 词已学</div>
+              </div>
+            </div>
+
+            <div class="progress-track">
+              <div class="progress-fill" id="homeTodayBar" style="width:0%"></div>
+            </div>
+
+            <div class="cta-row">
+              <button class="btn btn-primary btn-lg" id="btnStartReview">开始复习 (0)</button>
+              <button class="btn btn-accent btn-lg" id="btnStartNew">学习新词 (一组 10 词)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">分组推进进度</h3>
+              <p class="card-sub">按优先级顺序自动推进，可在「词库 → 管理分组」自定义顺序与拼写规则</p>
+            </div>
+          </div>
+          <div class="group-progress-list" id="homeGroupList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: STUDY WORKBENCH -->
+      <section class="tab-panel" id="tab-study">
+        <div id="studyEmptyState" class="card empty-study">
+          <h3>当前没有进行中的学习轮次</h3>
+          <p>点击下方按钮开启一组新词（先过词义，再自动解锁拼写闭环）或复习到期单词。</p>
+          <div class="cta-row" style="justify-content:center;margin-top:16px">
+            <button class="btn btn-primary" id="btnEmptyReview">开始复习</button>
+            <button class="btn btn-accent" id="btnEmptyNew">学习一组新词</button>
+          </div>
+        </div>
+
+        <div id="studyActiveArea" class="hidden">
+          <div class="study-topbar">
+            <div class="study-meta">
+              <span class="pill" id="studyModeBadge">新词 · 词义阶段</span>
+              <span class="study-counter" id="studyCounter">剩余 10 词</span>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnExitStudy">返回今日</button>
+          </div>
+
+          <div class="progress-track thin">
+            <div class="progress-fill" id="studyProgressBar" style="width:0%"></div>
+          </div>
+
+          <!-- Meaning Card -->
+          <div class="card study-card hidden" id="meaningCard">
+            <div class="word-badges" id="mBadges"></div>
+            <div class="study-word" id="mWord">word</div>
+            <div class="study-phonetic-row">
+              <span class="phonetic" id="mPhonetic"></span>
+              <span class="pos-tag" id="mPos"></span>
+              <button class="audio-btn" id="btnMeaningAudio" title="播放美式发音 (Tab)">🔊 美音</button>
+            </div>
+
+            <div class="reveal-area hidden" id="mRevealArea">
+              <hr class="divider" />
+              <div class="zh-meaning" id="mZh"></div>
+              <div class="ex-box hidden" id="mExBox">
+                <div class="ex-en" id="mExEn"></div>
+                <div class="ex-zh" id="mExZh"></div>
+              </div>
+            </div>
+
+            <div class="study-actions" id="mPreRevealActions">
+              <button class="btn btn-primary btn-block" id="btnRevealMeaning">显示释义与例句 (空格)</button>
+              <button class="btn btn-ghost btn-sm" id="btnKillMeaning" title="极熟词直接毕业 (S=100)">⚡ 极熟斩词</button>
+            </div>
+
+            <div class="study-actions hidden" id="mPostRevealActions">
+              <div class="rate-grid">
+                <button class="btn btn-danger" data-rate="forget">1 · 忘了</button>
+                <button class="btn btn-warn" data-rate="fuzzy">2 · 模糊</button>
+                <button class="btn btn-ok" data-rate="know">3 · 认识</button>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="btnKillMeaning2">⚡ 极熟斩词 (S=100)</button>
+            </div>
+          </div>
+
+          <!-- Spelling Card -->
+          <div class="card study-card hidden" id="spellingCard">
+            <div class="word-badges" id="sBadges"></div>
+            <div class="zh-meaning" id="sZh"></div>
+            <div class="study-phonetic-row" style="margin-top:6px">
+              <span class="pos-tag" id="sPos"></span>
+              <button class="btn btn-ghost btn-xs" id="btnSpellHint">💡 首字母提示</button>
+              <button class="btn btn-ghost btn-xs" id="btnSpellAudioHint">🔊 听发音提示</button>
+            </div>
+            <div class="hint-preview hidden" id="sHintText"></div>
+
+            <form id="spellForm" class="spell-form" autocomplete="off">
+              <input
+                type="text"
+                id="spellInput"
+                class="spell-input"
+                placeholder="输入英文单词或词组…"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <button type="submit" class="btn btn-primary btn-block" id="btnSpellSubmit">检查拼写 (Enter)</button>
+            </form>
+
+            <div class="spell-feedback hidden" id="sFeedbackArea">
+              <div class="diff-box" id="sDiffBox"></div>
+              <div class="correct-line">
+                <span class="correct-word" id="sCorrectWord"></span>
+                <span class="phonetic" id="sPhonetic"></span>
+                <button type="button" class="audio-btn" id="btnSpellReplay">🔊</button>
+              </div>
+              <div class="score-delta" id="sScoreDelta"></div>
+              <div class="ex-box hidden" id="sExBox">
+                <div class="ex-en" id="sExEn"></div>
+                <div class="ex-zh" id="sExZh"></div>
+              </div>
+              <div class="study-actions" style="margin-top:14px">
+                <button type="button" class="btn btn-primary btn-block" id="btnSpellNext">下一题 (Enter)</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnKillSpell">⚡ 极熟斩词 (S=100)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Session Summary Card -->
+          <div class="card study-card hidden" id="summaryCard">
+            <div class="summary-icon">🎉</div>
+            <h2 class="card-title" id="sumTitle">本组学习完成！</h2>
+            <p class="card-sub" id="sumSub"></p>
+            <div class="summary-list" id="sumList"></div>
+            <div class="cta-row" style="margin-top:16px">
+              <button class="btn btn-accent" id="btnNextBatch">再来一组 (+10 词)</button>
+              <button class="btn btn-primary" id="btnGoReviewAfter">去复习到期词</button>
+              <button class="btn btn-ghost" id="btnBackHome">返回今日</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: LIBRARY & CUSTOM WORDS -->
+      <section class="tab-panel" id="tab-library">
+        <div class="card">
+          <div class="card-head wrap-head">
+            <div>
+              <h2 class="card-title">词库、错词与自定义加词</h2>
+              <p class="card-sub" id="libSummary">共 812 词</p>
+            </div>
+            <div class="lib-actions">
+              <button class="btn btn-primary btn-sm" id="btnOpenAddWord">+ 添加单词</button>
+              <button class="btn btn-ghost btn-sm" id="btnOpenGroups">⚙ 管理分组</button>
+              <button class="btn btn-warn btn-sm" id="btnPracticeWeak">🎯 练薄弱/错词</button>
+            </div>
+          </div>
+
+          <div class="filter-toolbar">
+            <input type="search" id="libSearch" class="input-sm" placeholder="搜索英文或中文释义…" />
+            <select id="libGroupFilter" class="select-sm"></select>
+            <select id="libStatusFilter" class="select-sm">
+              <option value="all">全部状态</option>
+              <option value="new">未学</option>
+              <option value="learning">学习中 (S&lt;85)</option>
+              <option value="weak">薄弱词 (S&lt;50)</option>
+              <option value="mastered">极熟 (S≥85)</option>
+              <option value="lapsed">曾拼错/遗忘</option>
+            </select>
+          </div>
+
+          <div class="word-list" id="wordList"></div>
+          <div class="load-more-wrap hidden" id="libMoreWrap">
+            <button class="btn btn-ghost btn-sm" id="btnLibMore">加载更多…</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS & SYNC -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="settings-grid">
+          <!-- Exam & Planner Settings -->
+          <div class="card">
+            <h3 class="card-title">📅 考前动态规划设置</h3>
+            <p class="card-sub">修改后立即重算每日建议量与复习范围，支持随时复用于下一场考试</p>
+            <div class="form-stack">
+              <label class="field-row">
+                <span>目标考试日期</span>
+                <input type="date" id="setExamDate" class="input-sm" />
+              </label>
+              <label class="field-row">
+                <span>考前纯复习天数（不排新词）</span>
+                <input type="number" id="setBufferDays" min="0" max="14" class="input-sm" />
+              </label>
+              <label class="field-row">
+                <span>每组闭环词数</span>
+                <select id="setBatchSize" class="select-sm">
+                  <option value="5">5 词 / 组</option>
+                  <option value="10">10 词 / 组</option>
+                  <option value="15">15 词 / 组</option>
+                  <option value="20">20 词 / 组</option>
+                </select>
+              </label>
+              <label class="field-row">
+                <span>词义页自动播放美音</span>
+                <input type="checkbox" id="setAutoPlay" class="switch" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Group Spelling & Plan Toggles -->
+          <div class="card">
+            <h3 class="card-title">✍️ 分组拼写与规划开关</h3>
+            <p class="card-sub">自定义哪些重要度档位在通过词义后必须完成拼写测试</p>
+            <div id="setGroupSwitches" class="form-stack"></div>
+          </div>
+
+          <!-- GitHub Gist Cloud Sync -->
+          <div class="card">
+            <h3 class="card-title">☁️ 电脑 ↔ 手机无感云同步（GitHub Gist）</h3>
+            <p class="card-sub">填一次 GitHub Token（仅需 <code>gist</code> 权限），打开自动拉取合并、学完自动上传</p>
+            <div class="form-stack">
+              <label class="field-col">
+                <span>GitHub Personal Access Token</span>
+                <input type="password" id="setGistToken" class="input-sm" placeholder="ghp_xxxxxxxxxxxx" />
+              </label>
+              <div class="cta-row">
+                <button class="btn btn-primary btn-sm" id="btnSaveAndSync">保存并立即同步</button>
+                <button class="btn btn-ghost btn-sm" id="btnMakePairCode">生成手机配对码</button>
+                <button class="btn btn-ghost btn-sm" id="btnUsePairCode">粘贴配对码绑定</button>
+              </div>
+              <label class="field-row">
+                <span>打开自动同步 &amp; 学完自动上传</span>
+                <input type="checkbox" id="setAutoSync" class="switch" />
+              </label>
+              <div class="sync-status-line" id="setSyncStatus">未绑定云同步（仅保存在本设备浏览器）</div>
+            </div>
+          </div>
+
+          <!-- Backup -->
+          <div class="card">
+            <h3 class="card-title">💾 本地备份与重置</h3>
+            <p class="card-sub">随时导出 JSON 进度备份，或在多设备间手动导入恢复</p>
+            <div class="cta-row">
+              <button class="btn btn-ghost btn-sm" id="btnExportJson">导出进度 JSON</button>
+              <button class="btn btn-ghost btn-sm" id="btnImportJson">导入进度 JSON</button>
+              <input type="file" id="importFileInput" accept=".json" class="hidden" />
+              <button class="btn btn-danger btn-sm" id="btnResetProgress">清空学习进度</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Nav -->
+    <nav class="mobile-nav" aria-label="移动端导航">
+      <button class="mnav-btn active" data-tab="home"><span>🏠</span><small>今日</small></button>
+      <button class="mnav-btn" data-tab="study"><span>✏️</span><small>学习</small></button>
+      <button class="mnav-btn" data-tab="library"><span>📚</span><small>词库</small></button>
+      <button class="mnav-btn" data-tab="settings"><span>⚙️</span><small>设置</small></button>
+    </nav>
+  </div>
+
+  <!-- Modal: Add Word -->
+  <div class="modal-backdrop hidden" id="addWordModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>添加自定义单词</h3>
+        <button class="icon-btn" id="btnCloseAddWord">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="chip active" data-addtab="single">单条添加</button>
+        <button class="chip" data-addtab="batch">批量粘贴导入</button>
+      </div>
+      <div id="addSinglePane" class="form-stack">
+        <label class="field-col"><span>目标分组</span><select id="addWordGroup" class="select-sm"></select></label>
+        <label class="field-col"><span>英文单词 / 词组 *</span><input type="text" id="addWordEn" class="input-sm" placeholder="e.g. resilient" /></label>
+        <label class="field-col"><span>中文释义 *</span><input type="text" id="addWordZh" class="input-sm" placeholder="e.g. a. 有韧性的，能迅速恢复的" /></label>
+        <div class="two-mini">
+          <label class="field-col"><span>音标（可选）</span><input type="text" id="addWordPho" class="input-sm" placeholder="/rɪˈzɪliənt/" /></label>
+          <label class="field-col"><span>词性（可选）</span><input type="text" id="addWordPos" class="input-sm" placeholder="a." /></label>
+        </div>
+        <label class="field-col"><span>英文例句（可选）</span><input type="text" id="addWordExEn" class="input-sm" placeholder="Children are often very resilient." /></label>
+        <label class="field-col"><span>例句中文（可选）</span><input type="text" id="addWordExZh" class="input-sm" placeholder="孩子们的适应力往往很强。" /></label>
+        <button class="btn btn-primary" id="btnSubmitSingleWord">添加到词库</button>
+      </div>
+      <div id="addBatchPane" class="form-stack hidden">
+        <label class="field-col"><span>目标分组</span><select id="addBatchGroup" class="select-sm"></select></label>
+        <label class="field-col">
+          <span>每行一词，支持 <code>单词 | 释义</code> 或 <code>单词 | 音标 | 词性 | 释义</code>（也支持 Tab / 逗号分隔）</span>
+          <textarea id="addBatchText" rows="6" class="input-sm" placeholder="resilient | a. 有韧性的&#10;mitigate | /ˈmɪtɪɡeɪt/ | vt. | 减轻，缓和"></textarea>
+        </label>
+        <button class="btn btn-primary" id="btnSubmitBatchWords">批量导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Manage Groups -->
+  <div class="modal-backdrop hidden" id="groupsModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>管理单词分组与背诵顺序</h3>
+        <button class="icon-btn" id="btnCloseGroups">✕</button>
+      </div>
+      <div class="form-stack">
+        <div class="inline-add">
+          <input type="text" id="newGroupName" class="input-sm" placeholder="新建分组名称（如：Text B / 作文高频）" />
+          <button class="btn btn-primary btn-sm" id="btnCreateGroup">新建</button>
+        </div>
+        <div id="groupsManagerList" class="groups-manager-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

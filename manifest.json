@@ -1,0 +1,18 @@
+{
+  "name": "高阶英语4 · 动态背词",
+  "short_name": "高阶背词",
+  "description": "《全新版大学高阶英语4》Text A 专属背词应用：先词义后拼写闭环 + 连续熟悉度调度 + 考前动态规划 + GitHub Gist 云同步",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
