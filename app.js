@@ -1268,6 +1268,27 @@
 
     $("btnOpenGroups").addEventListener("click", openGroupsModal);
     $("btnCloseGroups").addEventListener("click", () => $("groupsModal").classList.add("hidden"));
+
+    // Beginner guide modal
+    const copyPrompt = async (elId) => {
+      const txt = $(elId).textContent.trim();
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast("已复制提示词，直接发给你的 AI 助手即可 ✓");
+      } catch (_) {
+        prompt("请手动复制下方提示词：", txt);
+      }
+    };
+    $("btnOpenGuide").addEventListener("click", () => $("guideModal").classList.remove("hidden"));
+    $("btnCloseGuide").addEventListener("click", () => $("guideModal").classList.add("hidden"));
+    $$("[data-guidetab]").forEach((b) => b.addEventListener("click", () => {
+      $$("[data-guidetab]").forEach((x) => x.classList.toggle("active", x === b));
+      $("guideDeployPane").classList.toggle("hidden", b.dataset.guidetab !== "deploy");
+      $("guideCustomPane").classList.toggle("hidden", b.dataset.guidetab !== "custom");
+      $("guideManualPane").classList.toggle("hidden", b.dataset.guidetab !== "manual");
+    }));
+    $("btnCopyPromptDeploy").addEventListener("click", () => copyPrompt("promptDeployText"));
+    $("btnCopyPromptCustom").addEventListener("click", () => copyPrompt("promptCustomText"));
     $("btnCreateGroup").addEventListener("click", () => {
       const name = $("newGroupName").value.trim();
       if (!name) return;
