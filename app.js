@@ -140,6 +140,7 @@
           deletedCustomIds: parsed.deletedCustomIds || {},
           progress: parsed.progress || {},
           dailyLog: parsed.dailyLog || {},
+          resumeSpelling: Boolean(parsed.resumeSpelling),
           lastSyncAt: parsed.lastSyncAt || 0,
         };
       }
@@ -153,6 +154,7 @@
       deletedCustomIds: {},
       progress: {},
       dailyLog: {},
+      resumeSpelling: false,
       lastSyncAt: 0,
     };
   }
@@ -446,8 +448,9 @@
       : Math.min(plan.batchSize, plan.unlearnedQueue.length);
 
     const resumed = meaningDone.slice(0, targetSize);
-    const needMore = Math.max(0, targetSize - resumed.length);
-    const fresh = brandNew.slice(0, needMore);
+    const forceSpellOnly = Boolean(USER_STATE.resumeSpelling && resumed.length > 0);
+    const needMore = forceSpellOnly ? 0 : Math.max(0, targetSize - resumed.length);
+    const fresh = forceSpellOnly ? [] : brandNew.slice(0, needMore);
     const batch = [...resumed, ...fresh];
 
     const stats = {};
@@ -554,6 +557,9 @@
         due: "2099-12-31",
         updatedAt: Date.now(),
       };
+      if (mode === "new") {
+        USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
+      }
     } else if (mode === "new") {
       const S = scoreInitial(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint);
       const interval = calcInterval(S);
@@ -621,8 +627,12 @@
           if (needSpell.length > 0) {
             SESSION.phase = "spelling";
             SESSION.spellingQueue = needSpell;
+            USER_STATE.resumeSpelling = true;
+            saveState(false);
             showToast(`词义全部通过！解锁拼写闭环 (${needSpell.length} 词)`);
           } else {
+            USER_STATE.resumeSpelling = false;
+            saveState(false);
             SESSION.phase = "done";
           }
         }
@@ -662,14 +672,22 @@
         if (needSpell.length > 0) {
           SESSION.phase = "spelling";
           SESSION.spellingQueue = needSpell;
+          USER_STATE.resumeSpelling = true;
+          saveState(false);
         } else {
+          USER_STATE.resumeSpelling = false;
+          saveState(false);
           SESSION.phase = "done";
         }
       }
     } else if (SESSION.phase === "spelling") {
       SESSION.spellingQueue.shift();
       finalizeWord(wid, SESSION.kind);
-      if (SESSION.spellingQueue.length === 0) SESSION.phase = "done";
+      if (SESSION.spellingQueue.length === 0) {
+        USER_STATE.resumeSpelling = false;
+        saveState(false);
+        SESSION.phase = "done";
+      }
     } else if (SESSION.phase === "review") {
       SESSION.reviewQueue.shift();
       finalizeWord(wid, "review");
@@ -742,7 +760,11 @@
       if (!SESSION.lastSpellCorrect) {
         SESSION.spellingQueue.push(wid);
       }
-      if (SESSION.spellingQueue.length === 0) SESSION.phase = "done";
+      if (SESSION.spellingQueue.length === 0) {
+        USER_STATE.resumeSpelling = false;
+        saveState(false);
+        SESSION.phase = "done";
+      }
     } else if (SESSION.phase === "review") {
       SESSION.reviewQueue.shift();
       if (!SESSION.lastSpellCorrect) {
