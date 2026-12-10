@@ -256,7 +256,8 @@
       .trim();
   }
 
-  const AUDIO_CACHE = new Map();
+  const BLOB_CACHE = new Map();
+  const INFLIGHT_AUDIO = new Map();
 
   function getAudioSrc(wordObj) {
     return wordObj.audio
@@ -265,26 +266,40 @@
   }
 
   function preloadWordAudio(wordObj) {
-    if (!wordObj) return null;
-    const src = getAudioSrc(wordObj);
-    if (AUDIO_CACHE.has(src)) return AUDIO_CACHE.get(src);
-    if (AUDIO_CACHE.size >= 60) {
-      const oldest = AUDIO_CACHE.keys().next().value;
-      AUDIO_CACHE.delete(oldest);
-    }
-    const audio = new Audio(src);
-    audio.preload = "auto";
-    try { audio.load(); } catch (_) {}
-    AUDIO_CACHE.set(src, audio);
-    return audio;
+    if (!wordObj || !wordObj.audio) return Promise.resolve(null);
+    const src = wordObj.audio;
+    if (BLOB_CACHE.has(src)) return Promise.resolve(BLOB_CACHE.get(src));
+    if (INFLIGHT_AUDIO.has(src)) return INFLIGHT_AUDIO.get(src);
+
+    const p = fetch(src)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        INFLIGHT_AUDIO.delete(src);
+        if (!blob) return null;
+        if (BLOB_CACHE.size >= 100) {
+          const oldestKey = BLOB_CACHE.keys().next().value;
+          const oldestUrl = BLOB_CACHE.get(oldestKey);
+          BLOB_CACHE.delete(oldestKey);
+          try { URL.revokeObjectURL(oldestUrl); } catch (_) {}
+        }
+        const blobUrl = URL.createObjectURL(blob);
+        BLOB_CACHE.set(src, blobUrl);
+        return blobUrl;
+      })
+      .catch(() => {
+        INFLIGHT_AUDIO.delete(src);
+        return null;
+      });
+    INFLIGHT_AUDIO.set(src, p);
+    return p;
   }
 
-  function preloadUpcoming(queueIds, wordMap, count = 5) {
+  function preloadUpcoming(queueIds, wordMap, count = 10) {
     if (!Array.isArray(queueIds) || !wordMap) return;
     queueIds.slice(0, count).forEach((id) => preloadWordAudio(wordMap.get(id)));
   }
 
-  function playWordAudio(wordObj) {
+  async function playWordAudio(wordObj) {
     if (!wordObj) return;
     if (activeAudio) {
       try { activeAudio.pause(); } catch (_) {}
@@ -302,8 +317,15 @@
     };
 
     const src = getAudioSrc(wordObj);
-    const audio = preloadWordAudio(wordObj) || new Audio(src);
-    try { audio.currentTime = 0; } catch (_) {}
+    let playUrl = BLOB_CACHE.get(src);
+    if (!playUrl && INFLIGHT_AUDIO.has(src)) {
+      playUrl = await INFLIGHT_AUDIO.get(src);
+    }
+    if (!playUrl && wordObj.audio) {
+      preloadWordAudio(wordObj);
+    }
+
+    const audio = new Audio(playUrl || src);
     activeAudio = audio;
     audio.play().catch(() => {
       if (wordObj.audio) {
@@ -496,7 +518,7 @@
       };
       showToast(`上次词义已全部通过，直接进入拼写闭环 (${resumed.length} 词)`);
     }
-    preloadUpcoming(SESSION.phase === "meaning" ? SESSION.meaningQueue : SESSION.spellingQueue, SESSION.wordMap, 5);
+    preloadUpcoming(SESSION.phase === "meaning" ? SESSION.meaningQueue : SESSION.spellingQueue, SESSION.wordMap, 10);
     switchTab("study");
     renderStudy();
   }
@@ -526,7 +548,7 @@
       revealed: false,
       spellChecked: false,
     };
-    preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 5);
+    preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 10);
     switchTab("study");
     renderStudy();
   }
@@ -932,17 +954,17 @@
       showSpelling = false;
       remaining = SESSION.meaningQueue.length;
       $("studyModeBadge").textContent = "新词 · 1. 词义过关";
-      preloadUpcoming(SESSION.meaningQueue, SESSION.wordMap, 5);
+      preloadUpcoming(SESSION.meaningQueue, SESSION.wordMap, 10);
     } else if (SESSION.phase === "spelling") {
       showSpelling = true;
       remaining = SESSION.spellingQueue.length;
       $("studyModeBadge").textContent = "新词 · 2. 拼写闭环";
-      preloadUpcoming(SESSION.spellingQueue, SESSION.wordMap, 5);
+      preloadUpcoming(SESSION.spellingQueue, SESSION.wordMap, 10);
     } else {
       remaining = SESSION.reviewQueue.length;
       showSpelling = grp?.spelling !== false;
       $("studyModeBadge").textContent = `${SESSION.label || "到期复习"} · ${showSpelling ? "拼写" : "词义"}`;
-      preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 5);
+      preloadUpcoming(SESSION.reviewQueue, SESSION.wordMap, 10);
     }
 
     $("studyCounter").textContent = `本轮剩余 ${remaining} 词`;
