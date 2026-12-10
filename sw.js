@@ -1,11 +1,13 @@
-const CACHE_NAME = "la4-vocab-v8";
+const CACHE_NAME = "wordpulse-v9";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./manifest.json",
-  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./favicon.png",
   "./data/vocab.json"
 ];
 

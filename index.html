@@ -5,20 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#2563eb" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>高阶英语4 · 动态背词</title>
+  <title>WordPulse</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
-        <img src="icon.svg" alt="LA4" class="brand-logo" />
+        <img src="icon-192.png" alt="WordPulse" class="brand-logo" />
         <div>
-          <div class="brand-title">高阶英语 4 · 动态背词</div>
-          <div class="brand-sub" id="topExamBadge">距考试计算中…</div>
+          <div class="brand-title">WordPulse</div>
+          <div class="brand-sub" id="topExamBadge">加载中…</div>
         </div>
       </div>
 
@@ -48,7 +49,10 @@
           <div class="card hero-card">
             <div class="card-head">
               <div>
-                <span class="pill" id="phasePill">新词推进期</span>
+                <div class="deck-bar">
+                  <span class="pill" id="phasePill">新词推进期</span>
+                  <select id="homeDeckSelect" class="select-sm deck-select" title="切换当前背诵词库"></select>
+                </div>
                 <h2 class="card-title" id="homeDateTitle">今日学习计划</h2>
               </div>
               <div class="countdown-box">
@@ -253,10 +257,33 @@
       <!-- TAB 4: SETTINGS & SYNC -->
       <section class="tab-panel" id="tab-settings">
         <div class="settings-grid">
+          <!-- Deck Manager -->
+          <div class="card">
+            <h3 class="card-title">📚 词库管理（独立规划）</h3>
+            <p class="card-sub">每个词库独立拥有自己的考试日期、纯复习天数与背诵进度</p>
+            <div class="form-stack">
+              <label class="field-col">
+                <span>当前词库名称（可随时重命名）</span>
+                <div class="inline-add">
+                  <input type="text" id="setDeckName" class="input-sm" placeholder="输入词库名称" />
+                  <button class="btn btn-ghost btn-sm hidden" id="btnDeleteDeck" title="删除当前自定义词库">删除词库</button>
+                </div>
+              </label>
+              <div class="field-col">
+                <span>新建词库（独立考期与词表）</span>
+                <div class="inline-add">
+                  <input type="text" id="newDeckName" class="input-sm" placeholder="如：六级高频 / 考研核心" />
+                  <input type="date" id="newDeckExamDate" class="input-sm" style="width:145px" />
+                  <button class="btn btn-primary btn-sm" id="btnCreateDeck">新建</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Exam & Planner Settings -->
           <div class="card">
-            <h3 class="card-title">📅 考前动态规划设置</h3>
-            <p class="card-sub">修改后立即重算每日建议量与复习范围，支持随时复用于下一场考试</p>
+            <h3 class="card-title">📅 当前词库规划设置</h3>
+            <p class="card-sub" id="setPlannerDeckSub">仅作用于当前词库</p>
             <div class="form-stack">
               <label class="field-row">
                 <span>目标考试日期</span>
@@ -432,6 +459,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

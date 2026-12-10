@@ -154,6 +154,23 @@ html, body {
 .pill.warn { background: var(--warn-soft); color: #b45309; }
 [data-theme="dark"] .pill.warn { color: #fcd34d; }
 
+.deck-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.deck-select {
+  width: auto !important;
+  max-width: 240px;
+  padding: 4px 10px !important;
+  font-weight: 700;
+  font-size: 13px !important;
+  border-radius: 999px !important;
+  background: var(--surface-2) !important;
+}
+
 .countdown-box {
   text-align: center;
   background: var(--surface-2);

@@ -1,7 +1,7 @@
 {
-  "name": "高阶英语4 · 动态背词",
-  "short_name": "高阶背词",
-  "description": "《全新版大学高阶英语4》Text A 专属背词应用：先词义后拼写闭环 + 连续熟悉度调度 + 考前动态规划 + GitHub Gist 云同步",
+  "name": "WordPulse",
+  "short_name": "WordPulse",
+  "description": "WordPulse · 自适应 PC + 移动端开源动态背词 PWA：先词义后拼写闭环 + 连续熟悉度调度 + 多词库独立考前规划 + GitHub Gist 云同步",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,9 +9,15 @@
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

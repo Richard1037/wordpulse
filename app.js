@@ -2,11 +2,7 @@
   const STORAGE_KEY = "la4_vocab_state_v1";
   const GIST_FILENAME = "vocab_progress_la4.json";
 
-  const DEFAULT_GROUPS = [
-    { id: "bold", name: "1-黑体重点", spelling: true, inPlan: true, builtin: true },
-    { id: "regular", name: "2-细体四六级", spelling: true, inPlan: true, builtin: true },
-    { id: "italic", name: "3-斜体超纲", spelling: false, inPlan: true, builtin: true },
-  ];
+  const DEFAULT_GROUPS = [];
 
   const DEFAULT_SETTINGS = {
     examDate: "2026-12-29",
@@ -134,12 +130,16 @@
         return {
           settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
           settingsUpdatedAt: parsed.settingsUpdatedAt || 0,
-          groups: Array.isArray(parsed.groups) && parsed.groups.length ? parsed.groups : structuredClone(DEFAULT_GROUPS),
+          decks: Array.isArray(parsed.decks) ? parsed.decks : [],
+          activeDeckId: parsed.activeDeckId || "",
+          decksUpdatedAt: parsed.decksUpdatedAt || 0,
+          groups: Array.isArray(parsed.groups) ? parsed.groups : [],
           groupsUpdatedAt: parsed.groupsUpdatedAt || 0,
           customWords: Array.isArray(parsed.customWords) ? parsed.customWords : [],
           deletedCustomIds: parsed.deletedCustomIds || {},
           progress: parsed.progress || {},
           dailyLog: parsed.dailyLog || {},
+          dailyLogByDeck: parsed.dailyLogByDeck || {},
           resumeSpelling: Boolean(parsed.resumeSpelling),
           lastSyncAt: parsed.lastSyncAt || 0,
         };
@@ -148,12 +148,16 @@
     return {
       settings: structuredClone(DEFAULT_SETTINGS),
       settingsUpdatedAt: 0,
-      groups: structuredClone(DEFAULT_GROUPS),
+      decks: [],
+      activeDeckId: "",
+      decksUpdatedAt: 0,
+      groups: [],
       groupsUpdatedAt: 0,
       customWords: [],
       deletedCustomIds: {},
       progress: {},
       dailyLog: {},
+      dailyLogByDeck: {},
       resumeSpelling: false,
       lastSyncAt: 0,
     };
@@ -167,11 +171,30 @@
     }
   }
 
-  function getAllWords() {
+  function getActiveDeck() {
+    if (!USER_STATE.decks.length) {
+      return {
+        id: "default_deck",
+        name: "我的词库",
+        examDate: USER_STATE.settings.examDate || "2026-12-29",
+        reviewBufferDays: Number(USER_STATE.settings.reviewBufferDays ?? 3),
+        batchSize: Number(USER_STATE.settings.batchSize || 10),
+        builtin: false,
+      };
+    }
+    return USER_STATE.decks.find((d) => d.id === USER_STATE.activeDeckId) || USER_STATE.decks[0];
+  }
+
+  function getDeckGroups(deckId = getActiveDeck().id) {
+    return USER_STATE.groups.filter((g) => !g.deckId || g.deckId === deckId);
+  }
+
+  function getAllWords(deckId = getActiveDeck().id) {
     const deleted = USER_STATE.deletedCustomIds || {};
     const customs = USER_STATE.customWords.filter((w) => !deleted[w.id]);
-    const combined = [...BASE_VOCAB, ...customs];
-    const groupOrder = new Map(USER_STATE.groups.map((g, idx) => [g.id, idx]));
+    const combined = [...BASE_VOCAB, ...customs].filter((w) => !w.deckId || w.deckId === deckId);
+    const dGroups = getDeckGroups(deckId);
+    const groupOrder = new Map(dGroups.map((g, idx) => [g.id, idx]));
     return combined.sort((a, b) => {
       const ga = groupOrder.has(a.group) ? groupOrder.get(a.group) : 999;
       const gb = groupOrder.has(b.group) ? groupOrder.get(b.group) : 999;
@@ -180,8 +203,8 @@
     });
   }
 
-  function getGroupMap() {
-    return new Map(USER_STATE.groups.map((g) => [g.id, g]));
+  function getGroupMap(deckId = getActiveDeck().id) {
+    return new Map(getDeckGroups(deckId).map((g) => [g.id, g]));
   }
 
   function isFullyLearned(rec) {
@@ -190,19 +213,24 @@
 
   /* ========== Dynamic Planner & Due Queue ========== */
   function computePlan() {
+    const deck = getActiveDeck();
     const today = todayStr();
-    const { examDate, reviewBufferDays, batchSize } = USER_STATE.settings;
+    const examDate = deck.examDate || USER_STATE.settings.examDate || "2026-12-29";
+    const reviewBufferDays = Number(deck.reviewBufferDays ?? USER_STATE.settings.reviewBufferDays ?? 3);
+    const batchSize = Number(deck.batchSize || USER_STATE.settings.batchSize || 10);
+
     const daysToExam = Math.max(0, diffDays(today, examDate));
-    const newDeadline = addDays(examDate, -Math.max(0, Number(reviewBufferDays || 0)));
+    const newDeadline = addDays(examDate, -Math.max(0, reviewBufferDays));
     const daysLeftForNew = Math.max(0, diffDays(today, newDeadline));
 
-    const gMap = getGroupMap();
-    const allWords = getAllWords();
+    const gMap = getGroupMap(deck.id);
+    const allWords = getAllWords(deck.id);
     const inPlanWords = allWords.filter((w) => gMap.get(w.group)?.inPlan !== false);
     const unlearned = inPlanWords.filter((w) => !isFullyLearned(USER_STATE.progress[w.id]));
     const meaningDoneCount = inPlanWords.filter((w) => USER_STATE.progress[w.id]?.status === "meaning_done").length;
 
-    const todayLearned = Number(USER_STATE.dailyLog[today] || 0);
+    const deckLog = USER_STATE.dailyLogByDeck[deck.id] || {};
+    const todayLearned = Number(deckLog[today] ?? (USER_STATE.decks[0]?.id === deck.id ? USER_STATE.dailyLog[today] : 0) ?? 0);
     const remainingWithToday = unlearned.length + todayLearned;
     const todayTarget = daysLeftForNew > 0 ? Math.ceil(remainingWithToday / daysLeftForNew) : 0;
 
@@ -214,7 +242,6 @@
         if (!isFullyLearned(rec)) return false;
         if (rec.S >= 100) return false;
         if (rec.due <= today) return true;
-        // Pre-exam buffer: pull in all S < 85 words whose due >= examDate
         if (inBufferPhase && rec.S < 85 && rec.due >= examDate) return true;
         return false;
       })
@@ -228,6 +255,7 @@
     const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
 
     return {
+      deck,
       today,
       daysToExam,
       daysLeftForNew,
@@ -241,7 +269,7 @@
       allWords,
       learnedTotal,
       masteredHigh,
-      batchSize: Number(batchSize || 10),
+      batchSize,
     };
   }
 
@@ -580,7 +608,10 @@
         updatedAt: Date.now(),
       };
       if (mode === "new") {
+        const deckId = w?.deckId || getActiveDeck().id;
         USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
+        USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
+        USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
       }
     } else if (mode === "new") {
       const S = scoreInitial(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint);
@@ -595,7 +626,10 @@
         due: addDays(today, interval),
         updatedAt: Date.now(),
       };
+      const deckId = w?.deckId || getActiveDeck().id;
       USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
+      USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
+      USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
     } else {
       const passed = st.spellErrors === 0 && st.meaningForgets === 0;
       rec = updateReviewScore(rec || { S: 35, streak: 0, lapses: 0, reps: 0 }, {
@@ -812,13 +846,18 @@
 
   function renderHome() {
     const plan = computePlan();
-    const gMap = getGroupMap();
+    const deck = plan.deck;
+    const deckGroups = getDeckGroups(deck.id);
 
-    $("topExamBadge").textContent = `考期 ${USER_STATE.settings.examDate} · 剩余 ${plan.daysToExam} 天`;
+    $("topExamBadge").textContent = `${deck.name} · 考期 ${deck.examDate} · 剩余 ${plan.daysToExam} 天`;
     $("cdDays").textContent = plan.daysToExam;
     $("phasePill").textContent = plan.inBufferPhase ? "考前纯复习冲刺期" : "新词推进期";
     $("phasePill").className = plan.inBufferPhase ? "pill warn" : "pill";
     $("homeDateTitle").textContent = `${plan.today} · 今日任务`;
+
+    const deckSel = $("homeDeckSelect");
+    deckSel.innerHTML = USER_STATE.decks.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+    deckSel.value = deck.id;
 
     $("homeTodayDone").textContent = plan.todayLearned;
     $("homeTodayTarget").textContent = plan.todayTarget;
@@ -862,7 +901,7 @@
     }
 
     // Group progress
-    $("homeGroupList").innerHTML = USER_STATE.groups.map((g) => {
+    $("homeGroupList").innerHTML = deckGroups.map((g) => {
       const words = plan.allWords.filter((w) => w.group === g.id);
       const learned = words.filter((w) => isFullyLearned(USER_STATE.progress[w.id]));
       const avgS = learned.length
@@ -1020,8 +1059,10 @@
   }
 
   function renderLibrary() {
-    const allWords = getAllWords();
-    const gMap = getGroupMap();
+    const deck = getActiveDeck();
+    const allWords = getAllWords(deck.id);
+    const deckGroups = getDeckGroups(deck.id);
+    const gMap = getGroupMap(deck.id);
     const q = $("libSearch").value.trim().toLowerCase();
     const gf = $("libGroupFilter").value || "all";
     const sf = $("libStatusFilter").value || "all";
@@ -1029,7 +1070,7 @@
     // Sync group filter options
     const prevGf = $("libGroupFilter").value || "all";
     $("libGroupFilter").innerHTML = `<option value="all">全部分组</option>` +
-      USER_STATE.groups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join("");
+      deckGroups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join("");
     $("libGroupFilter").value = [...$("libGroupFilter").options].some((o) => o.value === prevGf) ? prevGf : "all";
 
     const filtered = allWords.filter((w) => {
@@ -1100,14 +1141,22 @@
 
   function renderSettings() {
     const s = USER_STATE.settings;
-    $("setExamDate").value = s.examDate;
-    $("setBufferDays").value = s.reviewBufferDays;
-    $("setBatchSize").value = String(s.batchSize);
+    const deck = getActiveDeck();
+    const deckGroups = getDeckGroups(deck.id);
+
+    $("setDeckName").value = deck.name;
+    $("btnDeleteDeck").classList.toggle("hidden", Boolean(deck.builtin) || USER_STATE.decks.length <= 1);
+    $("setPlannerDeckSub").textContent = `当前作用于：${deck.name}`;
+    if (!$("newDeckExamDate").value) $("newDeckExamDate").value = addDays(todayStr(), 30);
+
+    $("setExamDate").value = deck.examDate || s.examDate;
+    $("setBufferDays").value = deck.reviewBufferDays ?? s.reviewBufferDays;
+    $("setBatchSize").value = String(deck.batchSize || s.batchSize);
     $("setAutoPlay").checked = Boolean(s.autoPlayAudio);
     $("setAutoSync").checked = Boolean(s.autoSync);
     $("setGistToken").value = s.gistToken || "";
 
-    $("setGroupSwitches").innerHTML = USER_STATE.groups.map((g) => `
+    $("setGroupSwitches").innerHTML = deckGroups.map((g) => `
       <div class="gm-item">
         <strong>${escapeHtml(g.name)}</strong>
         <div class="gm-controls">
@@ -1187,7 +1236,11 @@
     });
     merged.customWords = Array.from(cwMap.values());
 
-    // Merge groups & settings by timestamp (preserving local token/gistId)
+    // Merge decks, groups & settings by timestamp (preserving local token/gistId)
+    if ((remote.decksUpdatedAt || 0) > (merged.decksUpdatedAt || 0) && Array.isArray(remote.decks) && remote.decks.length) {
+      merged.decks = remote.decks;
+      merged.decksUpdatedAt = remote.decksUpdatedAt;
+    }
     if ((remote.groupsUpdatedAt || 0) > (merged.groupsUpdatedAt || 0) && Array.isArray(remote.groups)) {
       merged.groups = remote.groups;
       merged.groupsUpdatedAt = remote.groupsUpdatedAt;
@@ -1202,10 +1255,17 @@
       merged.settingsUpdatedAt = remote.settingsUpdatedAt;
     }
 
-    // Merge dailyLog max per date
+    // Merge dailyLog & dailyLogByDeck max per date
     const rLog = remote.dailyLog || {};
     for (const [dt, cnt] of Object.entries(rLog)) {
       merged.dailyLog[dt] = Math.max(merged.dailyLog[dt] || 0, cnt);
+    }
+    const rLogByDeck = remote.dailyLogByDeck || {};
+    for (const [did, dMap] of Object.entries(rLogByDeck)) {
+      merged.dailyLogByDeck[did] = merged.dailyLogByDeck[did] || {};
+      for (const [dt, cnt] of Object.entries(dMap || {})) {
+        merged.dailyLogByDeck[did][dt] = Math.max(merged.dailyLogByDeck[did][dt] || 0, cnt);
+      }
     }
     return merged;
   }
@@ -1285,7 +1345,20 @@
 
   /* ========== Modals: Add Word & Manage Groups ========== */
   function openAddWordModal() {
-    const opts = USER_STATE.groups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join("");
+    const deckGroups = getDeckGroups();
+    if (!deckGroups.length) {
+      USER_STATE.groups.push({
+        id: `g_${Date.now()}`,
+        name: "默认分组",
+        spelling: true,
+        inPlan: true,
+        deckId: getActiveDeck().id,
+        builtin: false,
+      });
+      USER_STATE.groupsUpdatedAt = Date.now();
+      saveState(true);
+    }
+    const opts = getDeckGroups().map((g) => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join("");
     $("addWordGroup").innerHTML = opts;
     $("addBatchGroup").innerHTML = opts;
     $("addWordModal").classList.remove("hidden");
@@ -1297,12 +1370,13 @@
   }
 
   function renderGroupsManager() {
-    $("groupsManagerList").innerHTML = USER_STATE.groups.map((g, idx) => `
+    const deckGroups = getDeckGroups();
+    $("groupsManagerList").innerHTML = deckGroups.map((g, idx) => `
       <div class="gm-item">
         <div><strong>${escapeHtml(g.name)}</strong></div>
         <div class="gm-controls">
-          <button class="btn btn-ghost btn-xs" data-gup="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
-          <button class="btn btn-ghost btn-xs" data-gdn="${idx}" ${idx === USER_STATE.groups.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="btn btn-ghost btn-xs" data-gup="${g.id}" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button class="btn btn-ghost btn-xs" data-gdn="${g.id}" ${idx === deckGroups.length - 1 ? "disabled" : ""}>↓</button>
           <label><input type="checkbox" data-gmspell="${g.id}" ${g.spelling ? "checked" : ""}> 拼写</label>
           <label><input type="checkbox" data-gmplan="${g.id}" ${g.inPlan ? "checked" : ""}> 规划</label>
           ${g.builtin ? "" : `<button class="btn btn-ghost btn-xs" data-gmdel="${g.id}">删</button>`}
@@ -1311,9 +1385,12 @@
     `).join("");
 
     $$("[data-gup]").forEach((b) => b.addEventListener("click", () => {
-      const i = Number(b.dataset.gup);
-      if (i > 0) {
-        [USER_STATE.groups[i - 1], USER_STATE.groups[i]] = [USER_STATE.groups[i], USER_STATE.groups[i - 1]];
+      const idx = USER_STATE.groups.findIndex((x) => x.id === b.dataset.gup);
+      const dGroups = getDeckGroups();
+      const dIdx = dGroups.findIndex((x) => x.id === b.dataset.gup);
+      if (dIdx > 0) {
+        const prevIdx = USER_STATE.groups.findIndex((x) => x.id === dGroups[dIdx - 1].id);
+        [USER_STATE.groups[prevIdx], USER_STATE.groups[idx]] = [USER_STATE.groups[idx], USER_STATE.groups[prevIdx]];
         USER_STATE.groupsUpdatedAt = Date.now();
         saveState(true);
         renderGroupsManager();
@@ -1321,9 +1398,12 @@
       }
     }));
     $$("[data-gdn]").forEach((b) => b.addEventListener("click", () => {
-      const i = Number(b.dataset.gdn);
-      if (i < USER_STATE.groups.length - 1) {
-        [USER_STATE.groups[i + 1], USER_STATE.groups[i]] = [USER_STATE.groups[i], USER_STATE.groups[i + 1]];
+      const idx = USER_STATE.groups.findIndex((x) => x.id === b.dataset.gdn);
+      const dGroups = getDeckGroups();
+      const dIdx = dGroups.findIndex((x) => x.id === b.dataset.gdn);
+      if (dIdx >= 0 && dIdx < dGroups.length - 1) {
+        const nextIdx = USER_STATE.groups.findIndex((x) => x.id === dGroups[dIdx + 1].id);
+        [USER_STATE.groups[nextIdx], USER_STATE.groups[idx]] = [USER_STATE.groups[idx], USER_STATE.groups[nextIdx]];
         USER_STATE.groupsUpdatedAt = Date.now();
         saveState(true);
         renderGroupsManager();
@@ -1449,6 +1529,7 @@
       USER_STATE.customWords.push({
         id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         word,
+        deckId: getActiveDeck().id,
         group: $("addWordGroup").value,
         unit: "自定义",
         cet6: false,
@@ -1483,7 +1564,7 @@
           const zh = parts[parts.length - 1];
           USER_STATE.customWords.push({
             id: `c_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-            word, group: grp, unit: "自定义", cet6: false, phonetic, pos, zh,
+            word, deckId: getActiveDeck().id, group: grp, unit: "自定义", cet6: false, phonetic, pos, zh,
             audio: "", example_en: "", example_zh: "", custom: true, updatedAt: Date.now(),
           });
           added++;
@@ -1526,6 +1607,7 @@
       USER_STATE.groups.push({
         id: `g_${Date.now()}`,
         name,
+        deckId: getActiveDeck().id,
         spelling: true,
         inPlan: true,
         builtin: false,
@@ -1537,22 +1619,94 @@
       renderHome();
     });
 
-    // Settings
+    // Deck switching & per-deck independent plan settings
+    $("homeDeckSelect").addEventListener("change", () => {
+      USER_STATE.activeDeckId = $("homeDeckSelect").value;
+      SESSION = null;
+      saveState(true);
+      renderHome();
+    });
+    $("setDeckName").addEventListener("change", () => {
+      const deck = getActiveDeck();
+      const val = $("setDeckName").value.trim();
+      if (!val) {
+        $("setDeckName").value = deck.name;
+        return;
+      }
+      deck.name = val;
+      USER_STATE.decksUpdatedAt = Date.now();
+      saveState(true);
+      renderHome();
+      renderSettings();
+      showToast("词库名称已更新 ✓");
+    });
+    $("btnCreateDeck").addEventListener("click", () => {
+      const name = $("newDeckName").value.trim();
+      if (!name) return showToast("请输入新词库名称");
+      const examDate = $("newDeckExamDate").value || addDays(todayStr(), 30);
+      const newDeck = {
+        id: `deck_${Date.now()}`,
+        name,
+        examDate,
+        reviewBufferDays: 3,
+        batchSize: 10,
+        builtin: false,
+      };
+      USER_STATE.decks.push(newDeck);
+      USER_STATE.groups.push({
+        id: `g_${Date.now()}`,
+        name: "默认分组",
+        deckId: newDeck.id,
+        spelling: true,
+        inPlan: true,
+        builtin: false,
+      });
+      USER_STATE.activeDeckId = newDeck.id;
+      USER_STATE.decksUpdatedAt = Date.now();
+      USER_STATE.groupsUpdatedAt = Date.now();
+      $("newDeckName").value = "";
+      SESSION = null;
+      saveState(true);
+      renderHome();
+      renderSettings();
+      showToast(`已创建并切换到「${name}」✓`);
+    });
+    $("btnDeleteDeck").addEventListener("click", () => {
+      const deck = getActiveDeck();
+      if (deck.builtin || USER_STATE.decks.length <= 1) return;
+      if (!confirm(`确定删除词库「${deck.name}」及其自定义词条吗？`)) return;
+      USER_STATE.decks = USER_STATE.decks.filter((d) => d.id !== deck.id);
+      USER_STATE.groups = USER_STATE.groups.filter((g) => g.deckId !== deck.id);
+      USER_STATE.customWords = USER_STATE.customWords.filter((w) => w.deckId !== deck.id);
+      USER_STATE.activeDeckId = USER_STATE.decks[0]?.id || "";
+      USER_STATE.decksUpdatedAt = Date.now();
+      USER_STATE.groupsUpdatedAt = Date.now();
+      SESSION = null;
+      saveState(true);
+      renderHome();
+      renderSettings();
+      showToast("已删除词库");
+    });
+
+    // Settings (applied to active deck independently)
     $("setExamDate").addEventListener("change", () => {
-      USER_STATE.settings.examDate = $("setExamDate").value || "2026-12-29";
-      USER_STATE.settingsUpdatedAt = Date.now();
+      const deck = getActiveDeck();
+      deck.examDate = $("setExamDate").value || "2026-12-29";
+      USER_STATE.decksUpdatedAt = Date.now();
       saveState(true);
       renderHome();
     });
     $("setBufferDays").addEventListener("change", () => {
-      USER_STATE.settings.reviewBufferDays = clamp(Number($("setBufferDays").value || 0), 0, 14);
-      USER_STATE.settingsUpdatedAt = Date.now();
+      const deck = getActiveDeck();
+      deck.reviewBufferDays = clamp(Number($("setBufferDays").value || 0), 0, 14);
+      USER_STATE.decksUpdatedAt = Date.now();
       saveState(true);
       renderHome();
     });
     $("setBatchSize").addEventListener("change", () => {
-      USER_STATE.settings.batchSize = Number($("setBatchSize").value || 10);
-      USER_STATE.settingsUpdatedAt = Date.now();
+      const deck = getActiveDeck();
+      deck.batchSize = Number($("setBatchSize").value || 10);
+      USER_STATE.decksUpdatedAt = Date.now();
       saveState(true);
       renderHome();
     });
@@ -1647,8 +1801,63 @@
       navigator.serviceWorker.register("sw.js").catch(() => {});
     }
 
-    const resp = await fetch("data/vocab.json");
-    BASE_VOCAB = await resp.json();
+    try {
+      const resp = await fetch("data/vocab.json");
+      if (resp.ok) {
+        const bundle = await resp.json();
+        if (Array.isArray(bundle)) {
+          BASE_VOCAB = bundle;
+        } else if (bundle && Array.isArray(bundle.words)) {
+          BASE_VOCAB = bundle.words;
+          if (bundle.deck && !USER_STATE.decks.some((d) => d.id === bundle.deck.id)) {
+            USER_STATE.decks.unshift({
+              id: bundle.deck.id,
+              name: bundle.deck.name || "我的词库",
+              examDate: USER_STATE.settings.examDate || bundle.deck.examDate || "2026-12-29",
+              reviewBufferDays: Number(USER_STATE.settings.reviewBufferDays ?? bundle.deck.reviewBufferDays ?? 3),
+              batchSize: Number(USER_STATE.settings.batchSize || bundle.deck.batchSize || 10),
+              builtin: true,
+            });
+            if (!USER_STATE.activeDeckId) USER_STATE.activeDeckId = bundle.deck.id;
+            // Migrate legacy dailyLog into this deck
+            if (Object.keys(USER_STATE.dailyLog || {}).length && !USER_STATE.dailyLogByDeck[bundle.deck.id]) {
+              USER_STATE.dailyLogByDeck[bundle.deck.id] = { ...USER_STATE.dailyLog };
+            }
+          }
+          if (Array.isArray(bundle.groups)) {
+            bundle.groups.forEach((bg) => {
+              const existing = USER_STATE.groups.find((g) => g.id === bg.id);
+              if (!existing) {
+                USER_STATE.groups.push(bg);
+              } else if (!existing.deckId && bg.deckId) {
+                existing.deckId = bg.deckId;
+              }
+            });
+          }
+        }
+      }
+    } catch (_) {
+      BASE_VOCAB = [];
+    }
+
+    if (!USER_STATE.decks.length) {
+      const fallbackDeck = {
+        id: "my_vocab",
+        name: "我的词库",
+        examDate: USER_STATE.settings.examDate || addDays(todayStr(), 30),
+        reviewBufferDays: 3,
+        batchSize: 10,
+        builtin: false,
+      };
+      USER_STATE.decks.push(fallbackDeck);
+      USER_STATE.activeDeckId = fallbackDeck.id;
+      if (!USER_STATE.groups.length) {
+        USER_STATE.groups.push({ id: "default", name: "默认分组", deckId: fallbackDeck.id, spelling: true, inPlan: true, builtin: false });
+      }
+    }
+    if (!USER_STATE.activeDeckId || !USER_STATE.decks.some((d) => d.id === USER_STATE.activeDeckId)) {
+      USER_STATE.activeDeckId = USER_STATE.decks[0].id;
+    }
 
     bindEvents();
     renderHome();
