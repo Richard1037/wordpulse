@@ -2,7 +2,7 @@
 
 **WordPulse** 是一款**纯前端、零后端依赖、可免费部署在 GitHub Pages** 的响应式背单词应用（支持电脑浏览器 + 手机 PWA 主屏幕安装）。代码本身**不绑定或硬编码任何默认教材**，通过可插拔的 `data/vocab.json` 词库包机制与多词库管理，你可以同时管理四六级、考研、雅思、托福或任意课程词表，每个词库各自拥有独立的考试日期与背诵计划。
 
-- 在线演示：https://richard1037.github.io/la4-vocab/
+- 在线演示：https://richard1037.github.io/wordpulse/
 - 制作 Agent：**Google Antigravity**
 
 ---
@@ -43,25 +43,25 @@
 
 #### 提示词 1：一键部署上线 + 配好手机同步
 ```text
-请帮我把 GitHub 仓库 https://github.com/Richard1037/la4-vocab 部署成我自己的 GitHub Pages 背词网站：
+请帮我把 GitHub 仓库 https://github.com/Richard1037/wordpulse 部署成我自己的 GitHub Pages 背词网站：
 1. 检查我电脑是否安装并登录了 GitHub CLI (gh)，如果没有请帮我安装并引导我完成一次浏览器授权（带 gist 权限）。
-2. Fork 仓库 Richard1037/la4-vocab 到我的 GitHub 账号下（或克隆后新建我自己的公开仓库并推送）。
-3. 通过 GitHub API 自动为我的仓库开启 GitHub Pages（main 分支根目录 /），并把最终可访问的 https://<我的用户名>.github.io/la4-vocab/ 网址发给我。
+2. Fork 仓库 Richard1037/wordpulse 到我的 GitHub 账号下（或克隆后新建我自己的公开仓库并推送）。
+3. 通过 GitHub API 自动为我的仓库开启 GitHub Pages（main 分支根目录 /），并把最终可访问的 https://<我的用户名>.github.io/wordpulse/ 网址发给我。
 4. 顺便把带 gist 权限的 Token 复制到我的剪贴板，方便我在网页「设置」里粘贴绑定电脑与手机双向云同步。
 ```
 
 #### 提示词 2：替换成你自己的 PDF / CSV / 词表并补齐美音与例句
 ```text
-请帮我把刚才克隆到本地的 la4-vocab 仓库里的 data/vocab.json 替换成我自己的单词表（文件路径：<填你的 PDF / CSV / TXT 路径>）：
+请帮我把刚才克隆到本地的 wordpulse 仓库里的 data/vocab.json 替换成我自己的单词表（文件路径：<填你的 PDF / CSV / TXT 路径>）：
 1. 读取我的词表并生成新的 data/vocab.json（{ deck: {...}, groups: [...], words: [...] } 格式），每条单词包含：id, deckId, word, group, unit, cet6, phonetic, pos, zh, audio, example_en, example_zh。
 2. 为每个新词条生成简短好记的双语例句（目标词用 <b>...</b> 高亮），并批量下载美式标准发音 MP3 放到 audio/ 目录（对应填好 audio 字段路径）。
 3. 升级 sw.js 中的 CACHE_NAME 版本号，校验 data/vocab.json 与 audio/*.mp3 100% 匹配且 app.js 语法无误后，自动 commit 并 git push 到我的 GitHub 仓库触发 Pages 更新。
 ```
 
 ### 方式二：3 步纯手动部署（无 AI Agent 时）
-1. **Fork 仓库**：打开 https://github.com/Richard1037/la4-vocab ，点右上角 **Fork** 到你自己的 GitHub 账号。
+1. **Fork 仓库**：打开 https://github.com/Richard1037/wordpulse ，点右上角 **Fork** 到你自己的 GitHub 账号。
 2. **开启 GitHub Pages**：进入你 Fork 后的仓库 → **Settings → Pages** → Source 选 **Deploy from a branch** → Branch 选 **main** / **`/ (root)`** → **Save**。
-3. **打开使用**：约 1 分钟后访问 `https://<你的用户名>.github.io/la4-vocab/`（手机浏览器菜单选「添加到主屏幕」即可当 App 用）。
+3. **打开使用**：约 1 分钟后访问 `https://<你的用户名>.github.io/wordpulse/`（手机浏览器菜单选「添加到主屏幕」即可当 App 用）。
 
 ---
 

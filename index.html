@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -423,16 +423,16 @@
       </div>
 
       <div id="guideDeployPane" class="form-stack">
-        <pre class="prompt-box" id="promptDeployText">请帮我把 GitHub 仓库 https://github.com/Richard1037/la4-vocab 部署成我自己的 GitHub Pages 背词网站：
+        <pre class="prompt-box" id="promptDeployText">请帮我把 GitHub 仓库 https://github.com/Richard1037/wordpulse 部署成我自己的 GitHub Pages 背词网站：
 1. 检查我电脑是否安装并登录了 GitHub CLI (gh)，如果没有请帮我安装并引导我完成一次浏览器授权（带 gist 权限）。
-2. Fork 仓库 Richard1037/la4-vocab 到我的 GitHub 账号下（或克隆后新建我自己的公开仓库并推送）。
-3. 通过 GitHub API 自动为我的仓库开启 GitHub Pages（main 分支根目录 /），并把最终可访问的 https://&lt;我的用户名&gt;.github.io/la4-vocab/ 网址发给我。
+2. Fork 仓库 Richard1037/wordpulse 到我的 GitHub 账号下（或克隆后新建我自己的公开仓库并推送）。
+3. 通过 GitHub API 自动为我的仓库开启 GitHub Pages（main 分支根目录 /），并把最终可访问的 https://&lt;我的用户名&gt;.github.io/wordpulse/ 网址发给我。
 4. 顺便把带 gist 权限的 Token 复制到我的剪贴板，方便我在网页「设置」里粘贴绑定电脑与手机双向云同步。</pre>
         <button class="btn btn-primary btn-sm" id="btnCopyPromptDeploy">📋 一键复制提示词 1</button>
       </div>
 
       <div id="guideCustomPane" class="form-stack hidden">
-        <pre class="prompt-box" id="promptCustomText">请帮我把刚才克隆到本地的 la4-vocab 仓库里的词库，替换成我自己的单词表（文件路径：&lt;填你的 PDF / CSV / TXT 路径&gt;）：
+        <pre class="prompt-box" id="promptCustomText">请帮我把刚才克隆到本地的 wordpulse 仓库里的词库，替换成我自己的单词表（文件路径：&lt;填你的 PDF / CSV / TXT 路径&gt;）：
 1. 读取我的词表并生成新的 data/vocab.json，每条必须包含字段：id, word, group, unit, cet6, phonetic, pos, zh, audio, example_en, example_zh。
 2. 为每个新词条生成简短好记的双语例句（目标词用 &lt;b&gt;...&lt;/b&gt; 高亮），并批量下载美式标准发音 MP3 放到 audio/ 目录（对应填好 audio 字段路径）。
 3. 如果我的分组名称与默认的 bold/regular/italic 不同，请同步更新 app.js 里的 DEFAULT_GROUPS（含各分组默认是否开启 spelling 与 inPlan）。
@@ -442,7 +442,7 @@
 
       <div id="guideManualPane" class="form-stack hidden">
         <ol class="guide-steps">
-          <li><strong>Fork 仓库</strong>：打开 <code>https://github.com/Richard1037/la4-vocab</code>，点右上角 <strong>Fork</strong> 到自己账号。</li>
+          <li><strong>Fork 仓库</strong>：打开 <code>https://github.com/Richard1037/wordpulse</code>，点右上角 <strong>Fork</strong> 到自己账号。</li>
           <li><strong>开启 Pages</strong>：进入你 Fork 后的仓库 → <strong>Settings → Pages</strong> → Branch 选 <strong>main</strong> / <strong>/ (root)</strong> → <strong>Save</strong>，约 1 分钟即可访问。</li>
           <li><strong>手机安装</strong>：用手机浏览器打开你的 Pages 网址，菜单点「添加到主屏幕」即可全屏使用。</li>
           <li><strong>云同步</strong>：GitHub 生成一个仅勾选 <code>gist</code> 权限的 Token，在电脑网页「设置」填入并点「生成手机配对码」，手机端粘贴绑定即可。</li>
@@ -469,6 +469,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
