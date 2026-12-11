@@ -29,7 +29,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
 <body>
   <div class="app-shell">
@@ -305,6 +305,11 @@
             </div>
             <h2 class="card-title" id="sumTitle">本组学习完成！</h2>
             <p class="card-sub" id="sumSub"></p>
+            <div class="summary-sort-bar" id="sumSortBar">
+              <button type="button" class="chip active" data-sumsort="default">默认</button>
+              <button type="button" class="chip" data-sumsort="asc">S 顺序 ↑</button>
+              <button type="button" class="chip" data-sumsort="desc">S 倒序 ↓</button>
+            </div>
             <div class="summary-list" id="sumList"></div>
             <div class="cta-row" style="margin-top:16px">
               <button class="btn btn-accent" id="btnNextBatch">再来一组 (+10 词)</button>
@@ -655,6 +660,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

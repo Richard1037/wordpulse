@@ -1314,6 +1314,21 @@
     }).join("");
   }
 
+  function renderSummaryList() {
+    if (!SESSION) return;
+    const mode = SESSION.summarySort || "default";
+    $$("[data-sumsort]").forEach((b) => b.classList.toggle("active", b.dataset.sumsort === mode));
+    const list = [...SESSION.completed];
+    if (mode === "asc") list.sort((a, b) => (a.newS ?? 0) - (b.newS ?? 0));
+    else if (mode === "desc") list.sort((a, b) => (b.newS ?? 0) - (a.newS ?? 0));
+    $("sumList").innerHTML = list.map((item) => `
+      <div class="sum-row">
+        <span><strong>${escapeHtml(item.word.word)}</strong> <small style="color:var(--text-muted)">${escapeHtml(item.word.zh)}</small></span>
+        <span class="badge-tag ${sClass(item.newS)}">${item.killed ? "已斩 S=100" : `S=${item.newS} · ${item.interval}天后`}</span>
+      </div>
+    `).join("");
+  }
+
   function renderStudy() {
     if (!SESSION) {
       $("studyEmptyState").classList.remove("hidden");
@@ -1342,12 +1357,7 @@
       const nextBtn = $("btnNextBatch");
 
       $("sumSub").textContent = `共巩固 ${SESSION.completed.length} 个词，动态规划与记忆熟悉度已实时更新`;
-      $("sumList").innerHTML = SESSION.completed.map((item) => `
-        <div class="sum-row">
-          <span><strong>${escapeHtml(item.word.word)}</strong> <small style="color:var(--text-muted)">${escapeHtml(item.word.zh)}</small></span>
-          <span class="badge-tag ${sClass(item.newS)}">${item.killed ? "已斩 S=100" : `S=${item.newS} · ${item.interval}天后`}</span>
-        </div>
-      `).join("");
+      renderSummaryList();
 
       if (SESSION.kind === "new" && plan.todayTarget > 0 && remainToday > 0) {
         $("sumTitle").textContent = `本轮完成，今日还差 ${remainToday} 词`;
@@ -1870,6 +1880,11 @@
     $("btnUndoWord").addEventListener("click", undoLastWord);
     $("btnBackHome").addEventListener("click", () => { SESSION = null; switchTab("home"); });
     $("btnNextBatch").addEventListener("click", () => startNewBatch());
+    $$("[data-sumsort]").forEach((b) => b.addEventListener("click", () => {
+      if (!SESSION) return;
+      SESSION.summarySort = b.dataset.sumsort;
+      renderSummaryList();
+    }));
     $("btnGoReviewAfter").addEventListener("click", () => startReviewSession());
 
     $("btnMeaningAudio").addEventListener("click", () => playWordAudio(SESSION?.wordMap.get(currentWordId())));

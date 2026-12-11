@@ -745,8 +745,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: var(--ok);
   margin-bottom: 10px;
 }
+.summary-sort-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 14px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.summary-sort-bar .chip {
+  padding: 4px 10px;
+  font-size: 12px;
+}
 .summary-list {
-  margin-top: 16px;
+  margin-top: 0;
   max-height: 280px;
   overflow-y: auto;
   text-align: left;
