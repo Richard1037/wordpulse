@@ -100,38 +100,64 @@
     el._t = setTimeout(() => el.classList.remove("show"), 2300);
   }
 
-  /* ========== Continuous Familiarity Model (No Buckets) ========== */
-  function calcInterval(S) {
-    return Math.max(1, Math.round(0.55 * Math.exp(0.04 * clamp(S, 0, 100))));
+  /* ========== Continuous Familiarity Model (Exam-Aware & Spacing-Verified) ========== */
+  function calcInterval(S, daysToExam = 30) {
+    const base = Math.max(1, Math.round(0.55 * Math.exp(0.04 * clamp(S, 0, 100))));
+    if (S >= 85 || !daysToExam || daysToExam > 30) return base;
+    const compress = clamp(daysToExam / 30, 0.45, 1.0);
+    const cap = Math.max(1, Math.floor(daysToExam * 0.45));
+    return clamp(Math.round(base * compress), 1, cap);
   }
 
-  function scoreInitial(meaningForgets, meaningFuzzies, spellErrors, usedHint) {
-    const raw = 52 - 14 * meaningForgets - 7 * meaningFuzzies - 11 * spellErrors - 6 * (usedHint ? 1 : 0);
-    return Number(clamp(raw, 8, 62).toFixed(1));
+  function scoreInitial(meaningForgets, meaningFuzzies, spellErrors, usedHint, hasSpelling = true) {
+    const base = hasSpelling ? 54 : 48;
+    const mPen = 13 * Math.min(meaningForgets, 2.5) + 4 * Math.max(0, meaningForgets - 2.5);
+    const fPen = 6.5 * Math.min(meaningFuzzies, 3);
+    const sPen = 10 * Math.min(spellErrors, 2) + 3 * Math.max(0, spellErrors - 2);
+    const hPen = usedHint ? 6 : 0;
+    return Number(clamp(base - mPen - fPen - sPen - hPen, 10, 64).toFixed(1));
   }
 
-  function updateReviewScore(rec, outcome) {
+  function updateReviewScore(rec, outcome, daysToExam = 30) {
     const prevS = Number(rec.S ?? 30);
     const prevStreak = Number(rec.streak ?? 0);
-    let lapses = Number(rec.lapses ?? 0);
+    const prevLapses = Number(rec.lapses ?? 0);
+    const today = todayStr();
+    const scheduled = Math.max(1, Number(rec.interval || 1));
+    const lastDate = rec.lastDate || (rec.due ? addDays(rec.due, -scheduled) : today);
+    const actualGap = Math.max(0, diffDays(lastDate, today));
+    const gapRatio = actualGap / scheduled;
+    // Short-gap reviews cannot inflate S artificially; overdue clean recalls get stronger proof
+    const spacingFactor = clamp(0.45 + 0.55 * Math.min(gapRatio, 1.35), 0.45, 1.2);
+    const leechDamp = 1 / (1 + 0.18 * Math.min(prevLapses, 5));
+
+    let lapses = prevLapses;
     let S = prevS;
     let streak = prevStreak;
 
     if (outcome.passed && !outcome.fuzzy && outcome.spellErrors === 0 && !outcome.usedHint) {
       streak = prevStreak + 1;
-      const gain = (12 + 4 * Math.min(streak, 4)) * (1 - prevS / 130);
-      S = Math.min(100, prevS + gain);
+      const baseGain = (12 + 3.5 * Math.min(streak, 4)) * (1 - prevS / 128);
+      S = Math.min(100, prevS + baseGain * spacingFactor * leechDamp);
     } else if (outcome.fuzzy || (outcome.passed && outcome.usedHint && outcome.spellErrors === 0)) {
       streak = 0;
-      S = Math.max(8, prevS - 6 * (1 + 0.5 * (outcome.usedHint ? 1 : 0)));
+      const targetSoft = outcome.usedHint ? Math.min(prevS, 52) : Math.min(prevS, 58);
+      const drop = prevS > targetSoft ? (prevS - targetSoft) * 0.42 + 4 : 2.5;
+      S = Math.max(12, prevS - drop);
     } else {
       streak = 0;
       lapses += 1;
-      S = Math.max(6, prevS * 0.55 - 8 * Math.max(1, outcome.spellErrors));
+      const effErr = Math.min(outcome.spellErrors, 2) + 0.35 * Math.max(0, outcome.spellErrors - 2);
+      if (prevS >= 68 && prevLapses <= 1 && effErr <= 1) {
+        // Occasional slip on an otherwise familiar word: pull back to consolidation zone without crushing
+        S = Math.max(38, prevS * 0.68 - 4);
+      } else {
+        S = Math.max(8, prevS * 0.52 - 7 * Math.max(1, effErr));
+      }
     }
 
     S = Number(S.toFixed(1));
-    const interval = calcInterval(S);
+    const interval = calcInterval(S, daysToExam);
     return {
       status: S >= 85 ? "mastered" : "learning",
       S,
@@ -139,7 +165,8 @@
       lapses,
       reps: Number(rec.reps ?? 0) + 1,
       interval,
-      due: addDays(todayStr(), interval),
+      lastDate: today,
+      due: addDays(today, interval),
       updatedAt: Date.now(),
     };
   }
@@ -240,7 +267,202 @@
     return Boolean(rec && (rec.status === "learning" || rec.status === "mastered"));
   }
 
-  /* ========== Dynamic Planner & Due Queue ========== */
+  /* ========== Dynamic Effort & Rolling-Horizon Balanced Scheduler ========== */
+  function estimateDeckEffortParams(allWords, gMap) {
+    let learnedCount = 0;
+    let totalLapses = 0;
+    let repCount = 0;
+    let sumInitS = 0;
+    let initCount = 0;
+
+    allWords.forEach((w) => {
+      const rec = USER_STATE.progress[w.id];
+      if (!isFullyLearned(rec)) return;
+      learnedCount += 1;
+      totalLapses += Number(rec.lapses || 0);
+      repCount += Math.max(1, Number(rec.reps || 1));
+      if (rec.reps === 1 && rec.S < 100) {
+        sumInitS += Number(rec.S || 45);
+        initCount += 1;
+      }
+    });
+
+    const obsLapseRate = repCount > 0 ? totalLapses / repCount : 0.25;
+    const blend = clamp(learnedCount / 25, 0, 1);
+    const avgNewRetry = 0.55 * (1 - blend) + clamp(obsLapseRate * 2.1, 0.15, 1.8) * blend;
+    const revPenaltyAlpha = 1.2 * (1 - blend) + clamp(0.7 + obsLapseRate * 2.2, 0.65, 2.3) * blend;
+    const avgInitS = initCount >= 5 ? clamp(sumInitS / initCount, 28, 60) : 46;
+    return { avgNewRetry, revPenaltyAlpha, avgInitS };
+  }
+
+  function wordNewEffort(w, gMap, params) {
+    const hasSpelling = gMap.get(w?.group)?.spelling !== false;
+    return hasSpelling ? (2.0 + params.avgNewRetry) : (1.0 + 0.5 * params.avgNewRetry);
+  }
+
+  function wordReviewEffort(S, w, gMap, params) {
+    const hasSpelling = gMap.get(w?.group)?.spelling !== false;
+    const base = hasSpelling ? 1.15 : 0.75;
+    const diffFactor = Math.pow(clamp(1 - Number(S || 0) / 100, 0, 1), 1.4);
+    return base * (1 + params.revPenaltyAlpha * diffFactor);
+  }
+
+  function solveBalancedSchedule(ctx) {
+    const {
+      today, examDate, daysToExam, daysLeftForNew,
+      allWords, unlearned, todayLearned, gMap, params,
+    } = ctx;
+
+    const horizon = Math.max(1, daysToExam);
+    const newWindow = Math.max(0, Math.min(daysLeftForNew, horizon));
+    const avgNewCost = unlearned.length
+      ? unlearned.reduce((acc, w) => acc + wordNewEffort(w, gMap, params), 0) / unlearned.length
+      : (1.8 + params.avgNewRetry);
+    const avgRevCostInit = 1.05 * (1 + params.revPenaltyAlpha * Math.pow(1 - params.avgInitS / 100, 1.4));
+
+    const knownRevEffort = new Array(horizon).fill(0);
+    const knownRevCount = new Array(horizon).fill(0);
+    const bufferEarlyPool = [];
+
+    allWords.forEach((w) => {
+      const rec = USER_STATE.progress[w.id];
+      if (!isFullyLearned(rec) || rec.S >= 100) return;
+      const eff = wordReviewEffort(rec.S, w, gMap, params);
+      const offset = diffDays(today, rec.due || today);
+      if (offset <= 0) {
+        knownRevEffort[0] += eff;
+        knownRevCount[0] += 1;
+      } else if (offset < horizon) {
+        knownRevEffort[offset] += eff;
+        knownRevCount[offset] += 1;
+      } else if (rec.S < 85 && daysToExam > 0) {
+        bufferEarlyPool.push({ eff, S: rec.S });
+      }
+    });
+
+    // Smoothly spread S < 85 early pulls across the buffer days instead of dumping all on day 1 of buffer
+    const bufferDaysCount = Math.max(1, horizon - newWindow);
+    if (bufferEarlyPool.length > 0 && horizon > 0) {
+      bufferEarlyPool.forEach((item, idx) => {
+        const d = newWindow + (idx % bufferDaysCount);
+        if (d < horizon) {
+          knownRevEffort[d] += item.eff;
+          knownRevCount[d] += 1;
+        }
+      });
+    }
+
+    const totalNewToPlan = unlearned.length + todayLearned;
+    let nPlan = new Array(newWindow).fill(0);
+
+    if (newWindow > 0 && totalNewToPlan > 0) {
+      let cur = new Array(newWindow).fill(totalNewToPlan / newWindow);
+      const i1 = calcInterval(params.avgInitS, daysToExam);
+      const s2 = clamp(params.avgInitS + 14, 40, 82);
+      const i2 = i1 + calcInterval(s2, Math.max(1, daysToExam - i1));
+
+      for (let iter = 0; iter < 8; iter++) {
+        const projRevEffort = [...knownRevEffort];
+        for (let d = 0; d < newWindow; d++) {
+          const qty = cur[d];
+          if (qty <= 0) continue;
+          const spread = (center, weight) => {
+            [[center - 1, 0.22], [center, 0.56], [center + 1, 0.22]].forEach(([dayIdx, w]) => {
+              if (dayIdx >= 0 && dayIdx < horizon) projRevEffort[dayIdx] += qty * weight * w;
+            });
+          };
+          spread(d + i1, avgRevCostInit);
+          spread(d + i2, avgRevCostInit * 0.85);
+        }
+
+        const sumRevInWindow = projRevEffort.slice(0, newWindow).reduce((a, b) => a + b, 0);
+        const targetE = (sumRevInWindow + totalNewToPlan * avgNewCost) / newWindow;
+        const rawNext = new Array(newWindow).fill(0);
+        let rawSum = 0;
+        for (let d = 0; d < newWindow; d++) {
+          const rem = Math.max(0, targetE - projRevEffort[d]);
+          rawNext[d] = rem / avgNewCost;
+          rawSum += rawNext[d];
+        }
+        if (rawSum > 0) {
+          const scale = totalNewToPlan / rawSum;
+          const blended = cur.map((v, d) => v * 0.5 + rawNext[d] * scale * 0.5);
+          // Light 3-tap smoothing prevents sawtooth oscillation
+          cur = blended.map((v, d) => {
+            const prev = blended[Math.max(0, d - 1)];
+            const next = blended[Math.min(newWindow - 1, d + 1)];
+            return 0.2 * prev + 0.6 * v + 0.2 * next;
+          });
+          const cSum = cur.reduce((a, b) => a + b, 0) || 1;
+          cur = cur.map((v) => (v * totalNewToPlan) / cSum);
+        }
+      }
+
+      // Integer rounding preserving sum == totalNewToPlan, clamped >= todayLearned on day 0
+      nPlan = cur.map((v) => Math.floor(v));
+      let diff = totalNewToPlan - nPlan.reduce((a, b) => a + b, 0);
+      const order = cur.map((v, i) => ({ i, frac: v - Math.floor(v) })).sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < order.length && diff > 0; k++) {
+        nPlan[order[k].i] += 1;
+        diff -= 1;
+      }
+      if (nPlan[0] < todayLearned) {
+        let deficit = todayLearned - nPlan[0];
+        nPlan[0] = todayLearned;
+        for (let d = 1; d < newWindow && deficit > 0; d++) {
+          const take = Math.min(deficit, nPlan[d]);
+          nPlan[d] -= take;
+          deficit -= take;
+        }
+      }
+    }
+
+    // Build 7-day forecast combining planned new words + projected reviews
+    const i1 = calcInterval(params.avgInitS, daysToExam);
+    const i2 = i1 + calcInterval(clamp(params.avgInitS + 14, 40, 82), Math.max(1, daysToExam - i1));
+    const projEffort = [...knownRevEffort];
+    const projRevCnt = [...knownRevCount];
+    for (let d = 0; d < newWindow; d++) {
+      const qty = nPlan[d];
+      if (qty <= 0) continue;
+      if (d + i1 < horizon) {
+        projEffort[d + i1] += qty * avgRevCostInit;
+        projRevCnt[d + i1] += qty;
+      }
+      if (d + i2 < horizon) {
+        projEffort[d + i2] += qty * avgRevCostInit * 0.85;
+        projRevCnt[d + i2] += Math.round(qty * 0.85);
+      }
+    }
+
+    const daysToShow = Math.min(7, horizon);
+    const forecast7 = [];
+    for (let d = 0; d < daysToShow; d++) {
+      const dateStr = addDays(today, d);
+      const newCount = d < newWindow ? nPlan[d] : 0;
+      const newEffort = Number((newCount * avgNewCost).toFixed(1));
+      const revEffort = Number((projEffort[d] || 0).toFixed(1));
+      forecast7.push({
+        dayOffset: d,
+        date: dateStr,
+        label: d === 0 ? "今天" : d === 1 ? "明天" : dateStr.slice(5),
+        newCount,
+        revCount: Math.round(projRevCnt[d] || 0),
+        newEffort,
+        revEffort,
+        totalEffort: Number((newEffort + revEffort).toFixed(1)),
+      });
+    }
+
+    const todayTarget = newWindow > 0 ? nPlan[0] : 0;
+    const todayEffort = forecast7[0]?.totalEffort || 0;
+    const avgDailyEffort = forecast7.length
+      ? Number((forecast7.reduce((s, x) => s + x.totalEffort, 0) / forecast7.length).toFixed(1))
+      : 0;
+
+    return { todayTarget, todayEffort, forecast7, avgDailyEffort, bufferEarlyCount: bufferEarlyPool.length };
+  }
+
   function computePlan() {
     const deck = getActiveDeck();
     const today = todayStr();
@@ -260,25 +482,33 @@
 
     const deckLog = USER_STATE.dailyLogByDeck[deck.id] || {};
     const todayLearned = Number(deckLog[today] ?? (USER_STATE.decks[0]?.id === deck.id ? USER_STATE.dailyLog[today] : 0) ?? 0);
-    const remainingWithToday = unlearned.length + todayLearned;
-    const todayTarget = daysLeftForNew > 0 ? Math.ceil(remainingWithToday / daysLeftForNew) : 0;
 
-    // Due words for review
+    const params = estimateDeckEffortParams(allWords, gMap);
+    const sched = solveBalancedSchedule({
+      today, examDate, daysToExam, daysLeftForNew,
+      allWords, unlearned, todayLearned, gMap, params,
+    });
+
+    // Due words for review (smooth early-pull in buffer phase across remaining days)
     const inBufferPhase = daysLeftForNew === 0;
-    const dueWords = allWords
-      .filter((w) => {
-        const rec = USER_STATE.progress[w.id];
-        if (!isFullyLearned(rec)) return false;
-        if (rec.S >= 100) return false;
-        if (rec.due <= today) return true;
-        if (inBufferPhase && rec.S < 85 && rec.due >= examDate) return true;
-        return false;
-      })
-      .sort((a, b) => {
-        const sa = USER_STATE.progress[a.id]?.S ?? 0;
-        const sb = USER_STATE.progress[b.id]?.S ?? 0;
-        return sa - sb;
-      });
+    const naturalDue = [];
+    const earlyPullPool = [];
+    allWords.forEach((w) => {
+      const rec = USER_STATE.progress[w.id];
+      if (!isFullyLearned(rec) || rec.S >= 100) return;
+      if (rec.due <= today) {
+        naturalDue.push(w);
+      } else if (inBufferPhase && rec.S < 85 && rec.due >= examDate) {
+        earlyPullPool.push(w);
+      }
+    });
+
+    naturalDue.sort((a, b) => (USER_STATE.progress[a.id]?.S ?? 0) - (USER_STATE.progress[b.id]?.S ?? 0));
+    earlyPullPool.sort((a, b) => (USER_STATE.progress[a.id]?.S ?? 0) - (USER_STATE.progress[b.id]?.S ?? 0));
+    const bufferQuota = inBufferPhase && earlyPullPool.length
+      ? Math.ceil(earlyPullPool.length / Math.max(1, daysToExam))
+      : 0;
+    const dueWords = [...naturalDue, ...earlyPullPool.slice(0, bufferQuota)];
 
     const learnedTotal = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id])).length;
     const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
@@ -290,7 +520,10 @@
       daysLeftForNew,
       inBufferPhase,
       todayLearned,
-      todayTarget,
+      todayTarget: sched.todayTarget,
+      todayEffort: sched.todayEffort,
+      avgDailyEffort: sched.avgDailyEffort,
+      forecast7: sched.forecast7,
       meaningDoneCount,
       remainingUnlearned: unlearned.length,
       unlearnedQueue: unlearned,
@@ -679,6 +912,11 @@
     const w = SESSION.wordMap.get(wid);
     const st = SESSION.stats[wid];
     const today = todayStr();
+    const deck = getActiveDeck();
+    const examDate = deck.examDate || USER_STATE.settings.examDate || "2026-12-29";
+    const daysToExam = Math.max(0, diffDays(today, examDate));
+    const gMap = getGroupMap(deck.id);
+    const hasSpelling = gMap.get(w?.group)?.spelling !== false;
     let rec = USER_STATE.progress[wid];
     let prevS = rec ? rec.S : 0;
 
@@ -690,18 +928,19 @@
         lapses: rec?.lapses || 0,
         reps: (rec?.reps || 0) + 1,
         interval: 365,
+        lastDate: today,
         due: "2099-12-31",
         updatedAt: Date.now(),
       };
       if (mode === "new") {
-        const deckId = w?.deckId || getActiveDeck().id;
+        const deckId = w?.deckId || deck.id;
         USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
         USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
         USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
       }
     } else if (mode === "new") {
-      const S = scoreInitial(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint);
-      const interval = calcInterval(S);
+      const S = scoreInitial(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint, hasSpelling);
+      const interval = calcInterval(S, daysToExam);
       rec = {
         status: "learning",
         S,
@@ -709,10 +948,11 @@
         lapses: st.meaningForgets + st.spellErrors,
         reps: 1,
         interval,
+        lastDate: today,
         due: addDays(today, interval),
         updatedAt: Date.now(),
       };
-      const deckId = w?.deckId || getActiveDeck().id;
+      const deckId = w?.deckId || deck.id;
       USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
       USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
       USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
@@ -723,7 +963,7 @@
         fuzzy: st.meaningFuzzies > 0,
         spellErrors: st.spellErrors,
         usedHint: st.usedHint,
-      });
+      }, daysToExam);
     }
 
     USER_STATE.progress[wid] = rec;
@@ -883,6 +1123,37 @@
 
     $("sFeedbackArea").classList.remove("hidden");
     $("btnSpellSubmit").classList.add("hidden");
+    $("btnSpellGiveUp")?.classList.add("hidden");
+    playWordAudio(w);
+    $("btnSpellNext").focus();
+  }
+
+  function giveUpSpelling() {
+    const wid = currentWordId();
+    if (!wid || SESSION.spellChecked) return;
+    saveUndoSnapshot(wid);
+    const w = SESSION.wordMap.get(wid);
+    const st = SESSION.stats[wid];
+    st.spellErrors += 1;
+
+    SESSION.spellChecked = true;
+    SESSION.lastSpellCorrect = false;
+
+    $("sDiffBox").innerHTML = `<span class="diff-ins">答案：${escapeHtml(w.word)}</span>`;
+    $("btnOverrideCorrect").classList.add("hidden");
+    $("sCorrectWord").textContent = w.word;
+    $("sPhonetic").textContent = w.phonetic || "";
+    if (w.example_en) {
+      $("sExBox").classList.remove("hidden");
+      $("sExEn").innerHTML = w.example_en;
+      $("sExZh").textContent = w.example_zh || "";
+    } else {
+      $("sExBox").classList.add("hidden");
+    }
+    $("sScoreDelta").textContent = "已记为本轮拼写生词，稍后将再考一次";
+    $("sFeedbackArea").classList.remove("hidden");
+    $("btnSpellSubmit").classList.add("hidden");
+    $("btnSpellGiveUp")?.classList.add("hidden");
     playWordAudio(w);
     $("btnSpellNext").focus();
   }
@@ -949,6 +1220,40 @@
     $("homePlanHint").textContent = plan.inBufferPhase
       ? "纯复习期不再排新词"
       : `距纯复习期 ${plan.daysLeftForNew} 天 · 尚余 ${plan.remainingUnlearned} 新词` + (plan.meaningDoneCount > 0 ? ` · ${plan.meaningDoneCount} 词待拼写` : "");
+
+    // Render 7-day effort-balanced forecast
+    const fcCard = $("homeForecastCard");
+    if (fcCard) {
+      const fc = plan.forecast7 || [];
+      fcCard.classList.toggle("hidden", fc.length === 0);
+      if (fc.length > 0) {
+        const maxE = Math.max(1, ...fc.map((d) => d.totalEffort));
+        const todayPasses = Math.round(plan.todayEffort || 0);
+        const avgPasses = Math.round(plan.avgDailyEffort || 0);
+        const remainNew = Math.max(0, plan.todayTarget - plan.todayLearned);
+        $("homeForecastMeta").textContent = plan.inBufferPhase
+          ? `考前冲刺均摊 · 未来 ${fc.length} 天日均约 ${avgPasses} 次过卡`
+          : remainNew === 0 && plan.todayTarget > 0
+            ? `今日目标已达成 ✓ · 未来 ${fc.length} 天日均负载约 ${avgPasses} 次过卡`
+            : `今日预计过卡约 ${todayPasses} 次 · 未来 ${fc.length} 天日均约 ${avgPasses} 次（新词+复习总负载已均衡）`;
+
+        $("homeForecastChart").innerHTML = fc.map((d) => {
+          const newH = Math.round((d.newEffort / maxE) * 100);
+          const revH = Math.round((d.revEffort / maxE) * 100);
+          const totalItems = d.newCount + d.revCount;
+          return `
+            <div class="fc-col ${d.dayOffset === 0 ? "is-today" : ""}" title="${d.date}：新词 ${d.newCount} + 复习 ${d.revCount}（预计过卡 ${Math.round(d.totalEffort)} 次）">
+              <div class="fc-cnt">${totalItems}</div>
+              <div class="fc-bar-wrap">
+                <div class="fc-seg-rev" style="height:${revH}%"></div>
+                <div class="fc-seg-new" style="height:${newH}%"></div>
+              </div>
+              <div class="fc-day">${escapeHtml(d.label)}</div>
+            </div>
+          `;
+        }).join("");
+      }
+    }
 
     $("homeDueCount").textContent = plan.dueWords.length;
     $("homeDueHint").textContent = plan.inBufferPhase ? "优先消灭 S < 85 薄弱词" : "按熟悉度 S 从低到高";
@@ -1138,6 +1443,7 @@
       if (!SESSION.spellChecked) {
         $("sFeedbackArea").classList.add("hidden");
         $("btnSpellSubmit").classList.remove("hidden");
+        $("btnSpellGiveUp")?.classList.remove("hidden");
         $("spellInput").value = "";
         setTimeout(() => $("spellInput").focus(), 40);
       }
@@ -1592,6 +1898,7 @@
     });
     $("btnSpellReplay").addEventListener("click", () => playWordAudio(SESSION?.wordMap.get(currentWordId())));
     $("spellForm").addEventListener("submit", (e) => { e.preventDefault(); submitSpelling(); });
+    $("btnSpellGiveUp")?.addEventListener("click", giveUpSpelling);
     $("btnSpellNext").addEventListener("click", nextAfterSpelling);
     $("btnOverrideCorrect").addEventListener("click", overrideSpellAsCorrect);
 

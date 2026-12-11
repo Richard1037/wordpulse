@@ -29,7 +29,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <div class="app-shell">
@@ -138,6 +138,20 @@
               <button class="btn btn-accent btn-lg" id="btnStartNew">开始学习</button>
             </div>
           </div>
+        </div>
+
+        <div class="card forecast-card" id="homeForecastCard">
+          <div class="forecast-head">
+            <div>
+              <h3 class="card-title">未来 7 天工作量均衡预览</h3>
+              <p class="card-sub" id="homeForecastMeta">根据熟悉度动态测算每日过卡当量</p>
+            </div>
+            <div class="forecast-legend">
+              <span><i class="lg-new"></i>新词负载</span>
+              <span><i class="lg-rev"></i>复习负载</span>
+            </div>
+          </div>
+          <div class="forecast-chart" id="homeForecastChart"></div>
         </div>
 
         <div class="card ledger-card">
@@ -253,6 +267,7 @@
                 spellcheck="false"
               />
               <button type="submit" class="btn btn-primary btn-block" id="btnSpellSubmit">检查拼写 (Enter)</button>
+              <button type="button" class="btn btn-ghost btn-block" id="btnSpellGiveUp">不会，直接看答案</button>
             </form>
 
             <div class="spell-feedback hidden" id="sFeedbackArea">
@@ -640,6 +655,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
