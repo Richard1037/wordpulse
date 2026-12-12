@@ -49,6 +49,12 @@
   let SESSION = null;
   let libLimit = 60;
   let syncTimer = null;
+  let syncInFlight = false;
+  let syncPendingAfter = false;
+  let lastAutoPushAt = 0;
+  let syncCooldownUntil = 0;
+  const AUTO_SYNC_DEBOUNCE_MS = 12000;
+  const AUTO_SYNC_MIN_GAP_MS = 30000;
   let activeAudio = null;
 
   const $ = (id) => document.getElementById(id);
@@ -219,11 +225,22 @@
     };
   }
 
-  function saveState(triggerCloud = true) {
+  function saveState(triggerCloud = true, immediateCloud = false) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(USER_STATE));
     if (triggerCloud && USER_STATE.settings.autoSync && USER_STATE.settings.gistToken) {
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => syncWithGist(true), 2200);
+      const now = Date.now();
+      const wait = immediateCloud
+        ? Math.max(0, syncCooldownUntil - now)
+        : Math.max(
+            AUTO_SYNC_DEBOUNCE_MS,
+            lastAutoPushAt + AUTO_SYNC_MIN_GAP_MS - now,
+            syncCooldownUntil - now
+          );
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        syncWithGist(true);
+      }, wait);
     }
   }
 
@@ -1047,8 +1064,8 @@
             showToast(`词义全部通过！解锁拼写闭环 (${needSpell.length} 词)`);
           } else {
             USER_STATE.resumeSpelling = false;
-            saveState(false);
             SESSION.phase = "done";
+            saveState(true, true);
           }
         }
       }
@@ -1063,7 +1080,10 @@
       } else {
         finalizeWord(wid, "review");
       }
-      if (SESSION.reviewQueue.length === 0) SESSION.phase = "done";
+      if (SESSION.reviewQueue.length === 0) {
+        SESSION.phase = "done";
+        saveState(true, true);
+      }
     }
 
     SESSION.revealed = false;
@@ -1092,8 +1112,8 @@
           saveState(false);
         } else {
           USER_STATE.resumeSpelling = false;
-          saveState(false);
           SESSION.phase = "done";
+          saveState(true, true);
         }
       }
     } else if (SESSION.phase === "spelling") {
@@ -1101,13 +1121,16 @@
       finalizeWord(wid, SESSION.kind);
       if (SESSION.spellingQueue.length === 0) {
         USER_STATE.resumeSpelling = false;
-        saveState(false);
         SESSION.phase = "done";
+        saveState(true, true);
       }
     } else if (SESSION.phase === "review") {
       SESSION.reviewQueue.shift();
       finalizeWord(wid, "review");
-      if (SESSION.reviewQueue.length === 0) SESSION.phase = "done";
+      if (SESSION.reviewQueue.length === 0) {
+        SESSION.phase = "done";
+        saveState(true, true);
+      }
     }
     SESSION.revealed = false;
     SESSION.spellChecked = false;
@@ -1210,15 +1233,18 @@
       }
       if (SESSION.spellingQueue.length === 0) {
         USER_STATE.resumeSpelling = false;
-        saveState(false);
         SESSION.phase = "done";
+        saveState(true, true);
       }
     } else if (SESSION.phase === "review") {
       SESSION.reviewQueue.shift();
       if (!SESSION.lastSpellCorrect) {
         SESSION.reviewQueue.push(wid);
       }
-      if (SESSION.reviewQueue.length === 0) SESSION.phase = "done";
+      if (SESSION.reviewQueue.length === 0) {
+        SESSION.phase = "done";
+        saveState(true, true);
+      }
     }
     SESSION.spellChecked = false;
     renderStudy();
@@ -1735,12 +1761,35 @@
     return merged;
   }
 
+  function canonicalSyncJson(stateObj) {
+    if (!stateObj) return "";
+    const copy = structuredClone(stateObj);
+    if (copy.settings) delete copy.settings.gistToken;
+    delete copy.lastSyncAt;
+    return JSON.stringify(copy);
+  }
+
   async function syncWithGist(silent = false) {
     const token = USER_STATE.settings.gistToken?.trim();
     if (!token) {
       if (!silent) showToast("请先在设置中填写 GitHub Token");
       return;
     }
+    if (syncInFlight) {
+      syncPendingAfter = true;
+      return;
+    }
+    const now = Date.now();
+    if (silent && now < syncCooldownUntil) {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        syncWithGist(true);
+      }, syncCooldownUntil - now);
+      return;
+    }
+
+    syncInFlight = true;
     updateSyncUI("正在连接 GitHub Gist…", "busy");
     const headers = {
       Authorization: `Bearer ${token}`,
@@ -1770,11 +1819,29 @@
           }
         } else if (gResp.status === 404) {
           gistId = "";
+        } else if (gResp.status === 403 || gResp.status === 429) {
+          const retryAfter = Number(gResp.headers.get("retry-after") || 0);
+          const err = new Error(`GET ${gResp.status}`);
+          err.status = gResp.status;
+          err.retryAfter = retryAfter;
+          throw err;
         }
       }
 
       USER_STATE = mergeStates(USER_STATE, remoteObj);
       if (gistId) USER_STATE.settings.gistId = gistId;
+
+      const localCanon = canonicalSyncJson(USER_STATE);
+      const remoteCanon = canonicalSyncJson(remoteObj);
+
+      if (gistId && remoteObj && localCanon === remoteCanon) {
+        USER_STATE.lastSyncAt = Date.now();
+        saveState(false);
+        updateSyncUI(`云端已是最新 · ${new Date().toLocaleTimeString()}`, "ok");
+        renderHome();
+        if (!silent) showToast("云端已是最新 ✓");
+        return;
+      }
 
       // Strip sensitive token before uploading to Gist
       const payload = structuredClone(USER_STATE);
@@ -1789,22 +1856,54 @@
 
       if (gistId) {
         const upd = await fetch(`https://api.github.com/gists/${gistId}`, { method: "PATCH", headers, body });
-        if (!upd.ok) throw new Error(`PATCH ${upd.status}`);
+        if (!upd.ok) {
+          const retryAfter = Number(upd.headers.get("retry-after") || 0);
+          const err = new Error(`PATCH ${upd.status}`);
+          err.status = upd.status;
+          err.retryAfter = retryAfter;
+          throw err;
+        }
       } else {
         const crt = await fetch("https://api.github.com/gists", { method: "POST", headers, body });
-        if (!crt.ok) throw new Error(`POST ${crt.status}`);
+        if (!crt.ok) {
+          const retryAfter = Number(crt.headers.get("retry-after") || 0);
+          const err = new Error(`POST ${crt.status}`);
+          err.status = crt.status;
+          err.retryAfter = retryAfter;
+          throw err;
+        }
         const created = await crt.json();
         USER_STATE.settings.gistId = created.id;
       }
 
-      USER_STATE.lastSyncAt = Date.now();
+      lastAutoPushAt = Date.now();
+      USER_STATE.lastSyncAt = lastAutoPushAt;
       saveState(false);
       updateSyncUI(`云同步成功 · ${new Date().toLocaleTimeString()}`, "ok");
       renderHome();
       if (!silent) showToast("双向云同步成功 ✓");
     } catch (err) {
-      updateSyncUI(`同步失败：${err.message}`, "err");
-      if (!silent) showToast(`同步失败：${err.message}`);
+      if (err.status === 403 || err.status === 429) {
+        const waitSec = clamp(err.retryAfter || 90, 30, 300);
+        syncCooldownUntil = Date.now() + waitSec * 1000;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => {
+          syncTimer = null;
+          syncWithGist(true);
+        }, waitSec * 1000);
+        const msg = `GitHub 同步限流，${waitSec} 秒后自动重试（本地已保存）`;
+        updateSyncUI(msg, "busy");
+        if (!silent) showToast(msg);
+      } else {
+        updateSyncUI(`同步失败：${err.message}`, "err");
+        if (!silent) showToast(`同步失败：${err.message}`);
+      }
+    } finally {
+      syncInFlight = false;
+      if (syncPendingAfter) {
+        syncPendingAfter = false;
+        saveState(true);
+      }
     }
   }
 
@@ -2311,6 +2410,14 @@
       saveState(true);
       renderHome();
       showToast("进度已清空");
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && syncTimer && USER_STATE.settings.autoSync && USER_STATE.settings.gistToken) {
+        clearTimeout(syncTimer);
+        syncTimer = null;
+        syncWithGist(true);
+      }
     });
   }
 
