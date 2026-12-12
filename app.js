@@ -51,10 +51,8 @@
   let syncTimer = null;
   let syncInFlight = false;
   let syncPendingAfter = false;
-  let lastAutoPushAt = 0;
+  let cloudDirty = false;
   let syncCooldownUntil = 0;
-  const AUTO_SYNC_DEBOUNCE_MS = 15000;
-  const AUTO_SYNC_MIN_GAP_MS = 120000;
   let activeAudio = null;
 
   const $ = (id) => document.getElementById(id);
@@ -225,22 +223,21 @@
     };
   }
 
+  function flushCloudSync() {
+    if (!cloudDirty || !USER_STATE.settings.autoSync || !USER_STATE.settings.gistToken) return;
+    const wait = Math.max(0, syncCooldownUntil - Date.now());
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      syncWithGist(true);
+    }, wait);
+  }
+
   function saveState(triggerCloud = true, immediateCloud = false) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(USER_STATE));
-    if (triggerCloud && USER_STATE.settings.autoSync && USER_STATE.settings.gistToken) {
-      clearTimeout(syncTimer);
-      const now = Date.now();
-      const wait = immediateCloud
-        ? Math.max(0, syncCooldownUntil - now)
-        : Math.max(
-            AUTO_SYNC_DEBOUNCE_MS,
-            lastAutoPushAt + AUTO_SYNC_MIN_GAP_MS - now,
-            syncCooldownUntil - now
-          );
-      syncTimer = setTimeout(() => {
-        syncTimer = null;
-        syncWithGist(true);
-      }, wait);
+    if (triggerCloud) {
+      cloudDirty = true;
+      if (immediateCloud) flushCloudSync();
     }
   }
 
@@ -1835,6 +1832,7 @@
       const remoteCanon = canonicalSyncJson(remoteObj);
 
       if (gistId && remoteObj && localCanon === remoteCanon) {
+        cloudDirty = false;
         USER_STATE.lastSyncAt = Date.now();
         saveState(false);
         updateSyncUI(`云端已是最新 · ${new Date().toLocaleTimeString()}`, "ok");
@@ -1876,8 +1874,8 @@
         USER_STATE.settings.gistId = created.id;
       }
 
-      lastAutoPushAt = Date.now();
-      USER_STATE.lastSyncAt = lastAutoPushAt;
+      cloudDirty = false;
+      USER_STATE.lastSyncAt = Date.now();
       saveState(false);
       updateSyncUI(`云同步成功 · ${new Date().toLocaleTimeString()}`, "ok");
       renderHome();
@@ -1902,7 +1900,7 @@
       syncInFlight = false;
       if (syncPendingAfter) {
         syncPendingAfter = false;
-        saveState(true);
+        if (cloudDirty && Date.now() >= syncCooldownUntil) flushCloudSync();
       }
     }
   }
@@ -2032,7 +2030,10 @@
     $("btnStartNew").addEventListener("click", () => startNewBatch());
     $("btnEmptyReview").addEventListener("click", () => startReviewSession());
     $("btnEmptyNew").addEventListener("click", () => startNewBatch());
-    $("btnExitStudy").addEventListener("click", () => switchTab("home"));
+    $("btnExitStudy").addEventListener("click", () => {
+      flushCloudSync();
+      switchTab("home");
+    });
     $("btnUndoWord").addEventListener("click", undoLastWord);
     $("btnBackHome").addEventListener("click", () => { SESSION = null; switchTab("home"); });
     $("btnNextBatch").addEventListener("click", () => startNewBatch());
@@ -2413,12 +2414,9 @@
     });
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden" && syncTimer && USER_STATE.settings.autoSync && USER_STATE.settings.gistToken) {
-        clearTimeout(syncTimer);
-        syncTimer = null;
-        syncWithGist(true);
-      }
+      if (document.visibilityState === "hidden") flushCloudSync();
     });
+    window.addEventListener("pagehide", () => flushCloudSync());
   }
 
   /* ========== Init ========== */
