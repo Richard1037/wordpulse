@@ -1018,6 +1018,10 @@
     return rec;
   }
 
+  function reinsertQueue(queue, wid, offset) {
+    queue.splice(Math.min(offset, queue.length), 0, wid);
+  }
+
   function advanceAfterMeaning(rate) {
     const wid = currentWordId();
     if (!wid) return;
@@ -1028,10 +1032,10 @@
       SESSION.meaningQueue.shift();
       if (rate === "forget") {
         st.meaningForgets += 1;
-        SESSION.meaningQueue.push(wid);
+        reinsertQueue(SESSION.meaningQueue, wid, 2);
       } else if (rate === "fuzzy") {
         st.meaningFuzzies += 1;
-        SESSION.meaningQueue.splice(Math.min(2, SESSION.meaningQueue.length), 0, wid);
+        reinsertQueue(SESSION.meaningQueue, wid, 6);
       } else {
         // Passed meaning: persist immediately per word for cross-device resume
         const gMap = getGroupMap();
@@ -1070,7 +1074,7 @@
       SESSION.reviewQueue.shift();
       if (rate === "forget") {
         st.meaningForgets += 1;
-        SESSION.reviewQueue.push(wid);
+        reinsertQueue(SESSION.reviewQueue, wid, 2);
       } else if (rate === "fuzzy") {
         st.meaningFuzzies += 1;
         finalizeWord(wid, "review");
@@ -1226,7 +1230,7 @@
     if (SESSION.phase === "spelling") {
       SESSION.spellingQueue.shift();
       if (!SESSION.lastSpellCorrect) {
-        SESSION.spellingQueue.push(wid);
+        reinsertQueue(SESSION.spellingQueue, wid, 3);
       }
       if (SESSION.spellingQueue.length === 0) {
         USER_STATE.resumeSpelling = false;
@@ -1236,7 +1240,7 @@
     } else if (SESSION.phase === "review") {
       SESSION.reviewQueue.shift();
       if (!SESSION.lastSpellCorrect) {
-        SESSION.reviewQueue.push(wid);
+        reinsertQueue(SESSION.reviewQueue, wid, 3);
       }
       if (SESSION.reviewQueue.length === 0) {
         SESSION.phase = "done";
