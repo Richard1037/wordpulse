@@ -510,6 +510,23 @@
       : 0;
     const dueWords = [...naturalDue, ...earlyPullPool.slice(0, bufferQuota)];
 
+    const extraReviewPool = allWords
+      .filter((w) => {
+        const rec = USER_STATE.progress[w.id];
+        return isFullyLearned(rec) && rec.S < 100 && rec.due > today;
+      })
+      .sort((a, b) => {
+        const ra = USER_STATE.progress[a.id];
+        const rb = USER_STATE.progress[b.id];
+        const ta = ra.lastDate === today ? 1 : 0;
+        const tb = rb.lastDate === today ? 1 : 0;
+        if (ta !== tb) return ta - tb;
+        const sa = ra.S ?? 0;
+        const sb = rb.S ?? 0;
+        if (sa !== sb) return sa - sb;
+        return String(ra.due || "").localeCompare(String(rb.due || ""));
+      });
+
     const learnedTotal = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id])).length;
     const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
 
@@ -528,6 +545,7 @@
       remainingUnlearned: unlearned.length,
       unlearnedQueue: unlearned,
       dueWords,
+      extraReviewPool,
       allWords,
       learnedTotal,
       masteredHigh,
@@ -811,9 +829,23 @@
     renderStudy();
   }
 
-  function startReviewSession(customList = null, label = "到期复习") {
+  function startReviewSession(customList = null, label = null) {
     const plan = computePlan();
-    const list = customList || plan.dueWords.slice(0, Math.max(20, plan.batchSize * 2));
+    let list;
+    let sessionLabel = label;
+    if (customList) {
+      list = customList;
+      sessionLabel = sessionLabel || "专项复习";
+    } else if (plan.dueWords.length > 0) {
+      list = [...plan.dueWords];
+      sessionLabel = sessionLabel || "今日到期复习";
+    } else if (plan.extraReviewPool.length > 0) {
+      list = plan.extraReviewPool.slice(0, plan.batchSize);
+      sessionLabel = sessionLabel || "复习加练";
+    } else {
+      showToast("当前还没有可复习的已学单词！");
+      return;
+    }
     if (!list.length) {
       showToast("当前没有需要复习的单词！");
       return;
@@ -825,7 +857,7 @@
     });
     SESSION = {
       kind: "review",
-      label,
+      label: sessionLabel,
       phase: "review",
       batch: list,
       reviewQueue: list.map((w) => w.id),
@@ -1266,8 +1298,17 @@
     $("homeTodayBar").style.width = `${pctToday}%`;
 
     const revBtn = $("btnStartReview");
-    revBtn.textContent = `开始复习 (${plan.dueWords.length})`;
-    revBtn.disabled = plan.dueWords.length === 0;
+    if (plan.dueWords.length > 0) {
+      revBtn.textContent = `开始复习 (${plan.dueWords.length} 词)`;
+      revBtn.disabled = false;
+    } else if (plan.extraReviewPool.length > 0) {
+      const extraCnt = Math.min(plan.batchSize, plan.extraReviewPool.length);
+      revBtn.textContent = `今日复习已清零 ✓ · 加练 (+${extraCnt} 词)`;
+      revBtn.disabled = false;
+    } else {
+      revBtn.textContent = "开始复习 (0)";
+      revBtn.disabled = true;
+    }
 
     const newBtn = $("btnStartNew");
     if (plan.remainingUnlearned === 0) {
@@ -1334,8 +1375,16 @@
       $("studyEmptyState").classList.remove("hidden");
       $("studyActiveArea").classList.add("hidden");
       const plan = computePlan();
-      $("btnEmptyReview").textContent = `开始复习 (${plan.dueWords.length})`;
-      $("btnEmptyReview").disabled = plan.dueWords.length === 0;
+      if (plan.dueWords.length > 0) {
+        $("btnEmptyReview").textContent = `开始复习 (${plan.dueWords.length} 词)`;
+        $("btnEmptyReview").disabled = false;
+      } else if (plan.extraReviewPool.length > 0) {
+        $("btnEmptyReview").textContent = `复习加练 (+${Math.min(plan.batchSize, plan.extraReviewPool.length)} 词)`;
+        $("btnEmptyReview").disabled = false;
+      } else {
+        $("btnEmptyReview").textContent = "开始复习 (0)";
+        $("btnEmptyReview").disabled = true;
+      }
       $("btnEmptyNew").disabled = plan.remainingUnlearned === 0;
       return;
     }
@@ -1374,8 +1423,16 @@
       }
 
       nextBtn.classList.toggle("hidden", plan.remainingUnlearned === 0);
-      $("btnGoReviewAfter").classList.toggle("hidden", plan.dueWords.length === 0);
-      $("btnGoReviewAfter").textContent = `去复习到期词 (${plan.dueWords.length})`;
+      const revAfterBtn = $("btnGoReviewAfter");
+      if (plan.dueWords.length > 0) {
+        revAfterBtn.classList.remove("hidden");
+        revAfterBtn.textContent = `去复习到期词 (${plan.dueWords.length} 词)`;
+      } else if (plan.extraReviewPool.length > 0) {
+        revAfterBtn.classList.remove("hidden");
+        revAfterBtn.textContent = `复习加练 (+${Math.min(plan.batchSize, plan.extraReviewPool.length)} 词)`;
+      } else {
+        revAfterBtn.classList.add("hidden");
+      }
       return;
     }
 
