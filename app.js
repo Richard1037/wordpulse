@@ -53,8 +53,8 @@
   let syncPendingAfter = false;
   let lastAutoPushAt = 0;
   let syncCooldownUntil = 0;
-  const AUTO_SYNC_DEBOUNCE_MS = 12000;
-  const AUTO_SYNC_MIN_GAP_MS = 30000;
+  const AUTO_SYNC_DEBOUNCE_MS = 15000;
+  const AUTO_SYNC_MIN_GAP_MS = 120000;
   let activeAudio = null;
 
   const $ = (id) => document.getElementById(id);
@@ -1884,14 +1884,14 @@
       if (!silent) showToast("双向云同步成功 ✓");
     } catch (err) {
       if (err.status === 403 || err.status === 429) {
-        const waitSec = clamp(err.retryAfter || 90, 30, 300);
+        const waitSec = clamp(err.retryAfter || 180, 60, 600);
         syncCooldownUntil = Date.now() + waitSec * 1000;
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => {
           syncTimer = null;
           syncWithGist(true);
         }, waitSec * 1000);
-        const msg = `GitHub 同步限流，${waitSec} 秒后自动重试（本地已保存）`;
+        const msg = `GitHub 每小时写入额度冷却中，${Math.ceil(waitSec / 60)} 分钟后自动重试（本地进度已安全保存）`;
         updateSyncUI(msg, "busy");
         if (!silent) showToast(msg);
       } else {
