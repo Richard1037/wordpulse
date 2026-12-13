@@ -628,6 +628,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .badge-tag.s-low { background: var(--danger-soft); color: var(--danger); }
 .badge-tag.s-mid { background: var(--warn-soft); color: var(--warn); }
 .badge-tag.s-high { background: var(--ok-soft); color: var(--ok); }
+.badge-tag.badge-phrase { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+[data-theme="porcelain"] .badge-tag.badge-phrase { color: var(--ok); }
 
 .study-word {
   font-family: var(--font-display);

@@ -1397,6 +1397,21 @@
     `).join("");
   }
 
+  function getPhraseBadgeText(wordStr) {
+    const raw = String(wordStr || "").trim();
+    const countTokens = (s) =>
+      s
+        .replace(/\.{2,}|…/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter((t) => /[A-Za-z0-9]/.test(t)).length;
+    const minCnt = countTokens(raw.replace(/\([^)]*\)/g, " "));
+    const maxCnt = countTokens(raw.replace(/[()]/g, ""));
+    if (maxCnt <= 1) return "";
+    if (minCnt > 0 && minCnt !== maxCnt) return `词组 · ${minCnt}~${maxCnt} 词`;
+    return `词组 · ${Math.max(minCnt, maxCnt)} 词`;
+  }
+
   function renderStudy() {
     if (!SESSION) {
       $("studyEmptyState").classList.remove("hidden");
@@ -1495,10 +1510,12 @@
     const pct = total ? Math.max(5, Math.round(((total - remaining) / total) * 100)) : 0;
     $("studyProgressBar").style.width = `${pct}%`;
 
+    const phraseTag = getPhraseBadgeText(w.word);
     const badgesHtml = `
       <span class="badge-tag">${escapeHtml(grp?.name || w.group)}</span>
       ${w.unit ? `<span class="badge-tag">${escapeHtml(w.unit)}</span>` : ""}
       ${w.cet6 ? `<span class="badge-tag">★六级</span>` : ""}
+      ${phraseTag ? `<span class="badge-tag badge-phrase">${phraseTag}</span>` : ""}
       ${rec ? `<span class="badge-tag ${sClass(rec.S)}">S=${rec.S}</span>` : `<span class="badge-tag">新词</span>`}
     `;
 
@@ -1538,6 +1555,7 @@
         $("sFeedbackArea").classList.add("hidden");
         $("btnSpellSubmit").classList.remove("hidden");
         $("btnSpellGiveUp")?.classList.remove("hidden");
+        $("spellInput").placeholder = phraseTag ? `输入英文${phraseTag}（空格分隔）…` : "输入英文单词…";
         $("spellInput").value = "";
         setTimeout(() => $("spellInput").focus(), 40);
       }
