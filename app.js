@@ -221,6 +221,7 @@
           progress: parsed.progress || {},
           dailyLog: parsed.dailyLog || {},
           dailyLogByDeck: parsed.dailyLogByDeck || {},
+          dailyReviewLogByDeck: parsed.dailyReviewLogByDeck || {},
           dailyTargetByDeck: parsed.dailyTargetByDeck || {},
           resumeSpelling: Boolean(parsed.resumeSpelling),
           lastSyncAt: parsed.lastSyncAt || 0,
@@ -240,6 +241,7 @@
       progress: {},
       dailyLog: {},
       dailyLogByDeck: {},
+      dailyReviewLogByDeck: {},
       dailyTargetByDeck: {},
       resumeSpelling: false,
       lastSyncAt: 0,
@@ -592,6 +594,14 @@
     const learnedTotal = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id])).length;
     const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && getEffectiveS(USER_STATE.progress[w.id], today, examDate) >= 85).length;
 
+    const revLog = (USER_STATE.dailyReviewLogByDeck || {})[deck.id] || {};
+    const loggedRev = Number(revLog[today] || 0);
+    const fallbackRevCount = allWords.filter((w) => {
+      const rec = USER_STATE.progress[w.id];
+      return isFullyLearned(rec) && rec.lastDate === today && Number(rec.reps || 0) >= 2;
+    }).length;
+    const todayReviewed = Math.max(loggedRev, fallbackRevCount);
+
     return {
       deck,
       today,
@@ -599,6 +609,7 @@
       daysLeftForNew,
       inBufferPhase,
       todayLearned,
+      todayReviewed,
       todayTarget: stableTodayTarget,
       todayEffort: sched.todayEffort,
       avgDailyEffort: sched.avgDailyEffort,
@@ -960,6 +971,7 @@
       prevProgress: prevRec ? structuredClone(prevRec) : null,
       prevDailyLog: USER_STATE.dailyLog[today],
       prevDeckDailyLog: USER_STATE.dailyLogByDeck[deckId]?.[today],
+      prevDeckReviewLog: USER_STATE.dailyReviewLogByDeck?.[deckId]?.[today],
       deckId,
       today,
       prevResumeSpelling: Boolean(USER_STATE.resumeSpelling),
@@ -988,6 +1000,11 @@
     if (USER_STATE.dailyLogByDeck[snap.deckId]) {
       if (snap.prevDeckDailyLog === undefined) delete USER_STATE.dailyLogByDeck[snap.deckId][snap.today];
       else USER_STATE.dailyLogByDeck[snap.deckId][snap.today] = snap.prevDeckDailyLog;
+    }
+
+    if (USER_STATE.dailyReviewLogByDeck?.[snap.deckId]) {
+      if (snap.prevDeckReviewLog === undefined) delete USER_STATE.dailyReviewLogByDeck[snap.deckId][snap.today];
+      else USER_STATE.dailyReviewLogByDeck[snap.deckId][snap.today] = snap.prevDeckReviewLog;
     }
 
     USER_STATE.resumeSpelling = snap.prevResumeSpelling;
@@ -1032,6 +1049,11 @@
         USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
         USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
         USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
+      } else {
+        const deckId = w?.deckId || deck.id;
+        USER_STATE.dailyReviewLogByDeck = USER_STATE.dailyReviewLogByDeck || {};
+        USER_STATE.dailyReviewLogByDeck[deckId] = USER_STATE.dailyReviewLogByDeck[deckId] || {};
+        USER_STATE.dailyReviewLogByDeck[deckId][today] = (USER_STATE.dailyReviewLogByDeck[deckId][today] || 0) + 1;
       }
     } else if (mode === "new") {
       const tau = initialStability(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint, hasSpelling);
@@ -1062,6 +1084,10 @@
         spellErrors: st.spellErrors,
         usedHint: st.usedHint,
       }, daysToExam, examDate);
+      const deckId = w?.deckId || deck.id;
+      USER_STATE.dailyReviewLogByDeck = USER_STATE.dailyReviewLogByDeck || {};
+      USER_STATE.dailyReviewLogByDeck[deckId] = USER_STATE.dailyReviewLogByDeck[deckId] || {};
+      USER_STATE.dailyReviewLogByDeck[deckId][today] = (USER_STATE.dailyReviewLogByDeck[deckId][today] || 0) + 1;
     }
 
     USER_STATE.progress[wid] = rec;
@@ -1367,6 +1393,7 @@
     }
 
     $("homeDueCount").textContent = plan.dueWords.length;
+    if ($("homeTodayRevDone")) $("homeTodayRevDone").textContent = plan.todayReviewed;
     $("homeDueHint").textContent = plan.inBufferPhase ? "优先消灭 S < 85 薄弱词" : "按熟悉度 S 从低到高";
 
     const pctMastery = plan.allWords.length ? Math.round((plan.learnedTotal / plan.allWords.length) * 100) : 0;
@@ -1830,6 +1857,14 @@
       merged.dailyLogByDeck[did] = merged.dailyLogByDeck[did] || {};
       for (const [dt, cnt] of Object.entries(dMap || {})) {
         merged.dailyLogByDeck[did][dt] = Math.max(merged.dailyLogByDeck[did][dt] || 0, cnt);
+      }
+    }
+    merged.dailyReviewLogByDeck = merged.dailyReviewLogByDeck || {};
+    const rRevByDeck = remote.dailyReviewLogByDeck || {};
+    for (const [did, dMap] of Object.entries(rRevByDeck)) {
+      merged.dailyReviewLogByDeck[did] = merged.dailyReviewLogByDeck[did] || {};
+      for (const [dt, cnt] of Object.entries(dMap || {})) {
+        merged.dailyReviewLogByDeck[did][dt] = Math.max(merged.dailyReviewLogByDeck[did][dt] || 0, cnt);
       }
     }
     return merged;
