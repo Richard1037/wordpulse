@@ -104,66 +104,87 @@
     el._t = setTimeout(() => el.classList.remove("show"), 2300);
   }
 
-  /* ========== Continuous Familiarity Model (Exam-Aware & Spacing-Verified) ========== */
-  function calcInterval(S, daysToExam = 30) {
-    const base = Math.max(1, Math.round(0.55 * Math.exp(0.04 * clamp(S, 0, 100))));
-    if (S >= 85 || !daysToExam || daysToExam > 30) return base;
-    const compress = clamp(daysToExam / 30, 0.45, 1.0);
+  /* ========== FSRS Stability (τ) + Exam-Day Retrievability (S) Model ========== */
+  function retrievability(elapsedDays, stability) {
+    return 1 / (1 + Math.max(0, elapsedDays) / (9 * Math.max(0.25, stability)));
+  }
+
+  function getRecordStability(rec) {
+    if (!rec) return 0;
+    if (typeof rec.stability === "number" && rec.stability > 0) return rec.stability;
+    if (rec.S >= 100 && Number(rec.interval || 0) >= 300) return 365;
+    return Math.max(0.6, Number(rec.interval || 1));
+  }
+
+  function getEffectiveS(rec, today = todayStr(), examDate = null) {
+    if (!isFullyLearned(rec)) return 0;
+    if (rec.S >= 100 && Number(rec.interval || 0) >= 300) return 100;
+    const deck = getActiveDeck();
+    const targetDate = examDate || deck.examDate || USER_STATE.settings.examDate || "2026-12-29";
+    const tau = getRecordStability(rec);
+    const daysSinceLast = rec.lastDate ? Math.max(0, diffDays(rec.lastDate, today)) : 0;
+    const daysLeft = Math.max(1, diffDays(today, targetDate));
+    const spanToExam = Math.max(1, daysSinceLast + daysLeft);
+    return Number(clamp(retrievability(spanToExam, tau) * 100, 1, 99.9).toFixed(1));
+  }
+
+  function initialStability(meaningForgets, meaningFuzzies, spellErrors, usedHint, hasSpelling = true) {
+    const baseTau = hasSpelling ? 3.2 : 2.3;
+    const pen = 0.42 * Math.min(meaningForgets, 3) + 0.20 * Math.min(meaningFuzzies, 3) +
+      0.34 * Math.min(spellErrors, 3) + (usedHint ? 0.25 : 0);
+    return Number(clamp(baseTau * Math.exp(-pen), 0.6, 4.0).toFixed(2));
+  }
+
+  function calcIntervalFromStability(tau, daysToExam = 30, examS = 0) {
+    const base = Math.max(1, Math.round(tau));
+    if (examS >= 85 || !daysToExam || daysToExam > 30) return base;
     const cap = Math.max(1, Math.floor(daysToExam * 0.45));
-    return clamp(Math.round(base * compress), 1, cap);
+    return clamp(base, 1, cap);
   }
 
-  function scoreInitial(meaningForgets, meaningFuzzies, spellErrors, usedHint, hasSpelling = true) {
-    const base = hasSpelling ? 54 : 48;
-    const mPen = 13 * Math.min(meaningForgets, 2.5) + 4 * Math.max(0, meaningForgets - 2.5);
-    const fPen = 6.5 * Math.min(meaningFuzzies, 3);
-    const sPen = 10 * Math.min(spellErrors, 2) + 3 * Math.max(0, spellErrors - 2);
-    const hPen = usedHint ? 6 : 0;
-    return Number(clamp(base - mPen - fPen - sPen - hPen, 10, 64).toFixed(1));
-  }
-
-  function updateReviewScore(rec, outcome, daysToExam = 30) {
-    const prevS = Number(rec.S ?? 30);
+  function updateReviewScore(rec, outcome, daysToExam = 30, examDate = null) {
+    const prevTau = Math.max(0.6, getRecordStability(rec));
     const prevStreak = Number(rec.streak ?? 0);
     const prevLapses = Number(rec.lapses ?? 0);
     const today = todayStr();
-    const scheduled = Math.max(1, Number(rec.interval || 1));
+    const scheduled = Math.max(1, Number(rec.interval || Math.round(prevTau) || 1));
     const lastDate = rec.lastDate || (rec.due ? addDays(rec.due, -scheduled) : today);
     const actualGap = Math.max(0, diffDays(lastDate, today));
-    const gapRatio = actualGap / scheduled;
-    // Short-gap reviews cannot inflate S artificially; overdue clean recalls get stronger proof
-    const spacingFactor = clamp(0.45 + 0.55 * Math.min(gapRatio, 1.35), 0.45, 1.2);
-    const leechDamp = 1 / (1 + 0.18 * Math.min(prevLapses, 5));
+    const gapRatio = actualGap / prevTau;
+    const spacingFactor = clamp(0.42 + 0.58 * Math.min(gapRatio, 1.4), 0.42, 1.25);
+    const leechDamp = 1 / (1 + 0.2 * Math.min(prevLapses, 5));
 
     let lapses = prevLapses;
-    let S = prevS;
+    let tau = prevTau;
     let streak = prevStreak;
 
     if (outcome.passed && !outcome.fuzzy && outcome.spellErrors === 0 && !outcome.usedHint) {
       streak = prevStreak + 1;
-      const baseGain = (12 + 3.5 * Math.min(streak, 4)) * (1 - prevS / 128);
-      S = Math.min(100, prevS + baseGain * spacingFactor * leechDamp);
+      const mult = 1 + (1.25 + 0.25 * Math.min(streak, 4)) * spacingFactor * leechDamp;
+      tau = Math.min(180, prevTau * mult);
     } else if (outcome.fuzzy || (outcome.passed && outcome.usedHint && outcome.spellErrors === 0)) {
       streak = 0;
-      const targetSoft = outcome.usedHint ? Math.min(prevS, 52) : Math.min(prevS, 58);
-      const drop = prevS > targetSoft ? (prevS - targetSoft) * 0.42 + 4 : 2.5;
-      S = Math.max(12, prevS - drop);
+      const softFactor = outcome.usedHint ? 0.84 : 0.92;
+      tau = Math.max(0.8, prevTau * softFactor);
     } else {
       streak = 0;
       lapses += 1;
       const effErr = Math.min(outcome.spellErrors, 2) + 0.35 * Math.max(0, outcome.spellErrors - 2);
-      if (prevS >= 68 && prevLapses <= 1 && effErr <= 1) {
-        // Occasional slip on an otherwise familiar word: pull back to consolidation zone without crushing
-        S = Math.max(38, prevS * 0.68 - 4);
+      if (prevTau >= 7 && prevLapses <= 1 && effErr <= 1) {
+        tau = Math.max(2.0, prevTau * 0.45);
       } else {
-        S = Math.max(8, prevS * 0.52 - 7 * Math.max(1, effErr));
+        tau = Math.max(0.6, prevTau * Math.pow(0.32, Math.max(1, effErr)));
       }
     }
 
-    S = Number(S.toFixed(1));
-    const interval = calcInterval(S, daysToExam);
+    tau = Number(tau.toFixed(2));
+    const targetDate = examDate || addDays(today, Math.max(1, daysToExam));
+    const spanToExam = Math.max(1, diffDays(today, targetDate));
+    const S = Number(clamp(retrievability(spanToExam, tau) * 100, 1, 99.9).toFixed(1));
+    const interval = calcIntervalFromStability(tau, daysToExam, S);
     return {
       status: S >= 85 ? "mastered" : "learning",
+      stability: tau,
       S,
       streak,
       lapses,
@@ -200,6 +221,7 @@
           progress: parsed.progress || {},
           dailyLog: parsed.dailyLog || {},
           dailyLogByDeck: parsed.dailyLogByDeck || {},
+          dailyTargetByDeck: parsed.dailyTargetByDeck || {},
           resumeSpelling: Boolean(parsed.resumeSpelling),
           lastSyncAt: parsed.lastSyncAt || 0,
         };
@@ -218,6 +240,7 @@
       progress: {},
       dailyLog: {},
       dailyLogByDeck: {},
+      dailyTargetByDeck: {},
       resumeSpelling: false,
       lastSyncAt: 0,
     };
@@ -282,11 +305,11 @@
   }
 
   /* ========== Dynamic Effort & Rolling-Horizon Balanced Scheduler ========== */
-  function estimateDeckEffortParams(allWords, gMap) {
+  function estimateDeckEffortParams(allWords, gMap, today, examDate) {
     let learnedCount = 0;
     let totalLapses = 0;
     let repCount = 0;
-    let sumInitS = 0;
+    let sumInitTau = 0;
     let initCount = 0;
 
     allWords.forEach((w) => {
@@ -296,7 +319,7 @@
       totalLapses += Number(rec.lapses || 0);
       repCount += Math.max(1, Number(rec.reps || 1));
       if (rec.reps === 1 && rec.S < 100) {
-        sumInitS += Number(rec.S || 45);
+        sumInitTau += getRecordStability(rec);
         initCount += 1;
       }
     });
@@ -305,8 +328,10 @@
     const blend = clamp(learnedCount / 25, 0, 1);
     const avgNewRetry = 0.55 * (1 - blend) + clamp(obsLapseRate * 2.1, 0.15, 1.8) * blend;
     const revPenaltyAlpha = 1.2 * (1 - blend) + clamp(0.7 + obsLapseRate * 2.2, 0.65, 2.3) * blend;
-    const avgInitS = initCount >= 5 ? clamp(sumInitS / initCount, 28, 60) : 46;
-    return { avgNewRetry, revPenaltyAlpha, avgInitS };
+    const avgInitTau = initCount >= 5 ? clamp(sumInitTau / initCount, 1.2, 3.8) : 2.6;
+    const daysLeft = Math.max(1, diffDays(today, examDate));
+    const avgInitS = Number(clamp(retrievability(daysLeft, avgInitTau) * 100, 15, 85).toFixed(1));
+    return { avgNewRetry, revPenaltyAlpha, avgInitTau, avgInitS };
   }
 
   function wordNewEffort(w, gMap, params) {
@@ -340,17 +365,26 @@
 
     allWords.forEach((w) => {
       const rec = USER_STATE.progress[w.id];
-      if (!isFullyLearned(rec) || rec.S >= 100) return;
-      const eff = wordReviewEffort(rec.S, w, gMap, params);
-      const offset = diffDays(today, rec.due || today);
-      if (offset <= 0) {
+      if (!isFullyLearned(rec) || (rec.S >= 100 && Number(rec.interval || 0) >= 300)) return;
+      const effS = getEffectiveS(rec, today, examDate);
+      const eff = wordReviewEffort(effS, w, gMap, params);
+      const reviewedToday = rec.lastDate === today && Number(rec.reps || 0) >= 2;
+      if (reviewedToday) {
+        // Count already-completed reviews today so finishing reviews never inflates today's new-word target
         knownRevEffort[0] += eff;
         knownRevCount[0] += 1;
+      }
+      const offset = diffDays(today, rec.due || today);
+      if (offset <= 0) {
+        if (!reviewedToday) {
+          knownRevEffort[0] += eff;
+          knownRevCount[0] += 1;
+        }
       } else if (offset < horizon) {
         knownRevEffort[offset] += eff;
         knownRevCount[offset] += 1;
-      } else if (rec.S < 85 && daysToExam > 0) {
-        bufferEarlyPool.push({ eff, S: rec.S });
+      } else if (effS < 85 && daysToExam > 0) {
+        bufferEarlyPool.push({ eff, S: effS });
       }
     });
 
@@ -368,12 +402,14 @@
 
     const totalNewToPlan = unlearned.length + todayLearned;
     let nPlan = new Array(newWindow).fill(0);
+    const tau1 = params.avgInitTau;
+    const i1 = calcIntervalFromStability(tau1, daysToExam, params.avgInitS);
+    const tau2 = tau1 * 2.3;
+    const s2 = clamp(retrievability(Math.max(1, daysToExam - i1), tau2) * 100, 30, 95);
+    const i2 = i1 + calcIntervalFromStability(tau2, Math.max(1, daysToExam - i1), s2);
 
     if (newWindow > 0 && totalNewToPlan > 0) {
       let cur = new Array(newWindow).fill(totalNewToPlan / newWindow);
-      const i1 = calcInterval(params.avgInitS, daysToExam);
-      const s2 = clamp(params.avgInitS + 14, 40, 82);
-      const i2 = i1 + calcInterval(s2, Math.max(1, daysToExam - i1));
 
       for (let iter = 0; iter < 8; iter++) {
         const projRevEffort = [...knownRevEffort];
@@ -401,7 +437,6 @@
         if (rawSum > 0) {
           const scale = totalNewToPlan / rawSum;
           const blended = cur.map((v, d) => v * 0.5 + rawNext[d] * scale * 0.5);
-          // Light 3-tap smoothing prevents sawtooth oscillation
           cur = blended.map((v, d) => {
             const prev = blended[Math.max(0, d - 1)];
             const next = blended[Math.min(newWindow - 1, d + 1)];
@@ -432,8 +467,6 @@
     }
 
     // Build 7-day forecast combining planned new words + projected reviews
-    const i1 = calcInterval(params.avgInitS, daysToExam);
-    const i2 = i1 + calcInterval(clamp(params.avgInitS + 14, 40, 82), Math.max(1, daysToExam - i1));
     const projEffort = [...knownRevEffort];
     const projRevCnt = [...knownRevCount];
     for (let d = 0; d < newWindow; d++) {
@@ -497,11 +530,25 @@
     const deckLog = USER_STATE.dailyLogByDeck[deck.id] || {};
     const todayLearned = Number(deckLog[today] ?? (USER_STATE.decks[0]?.id === deck.id ? USER_STATE.dailyLog[today] : 0) ?? 0);
 
-    const params = estimateDeckEffortParams(allWords, gMap);
+    const params = estimateDeckEffortParams(allWords, gMap, today, examDate);
     const sched = solveBalancedSchedule({
       today, examDate, daysToExam, daysLeftForNew,
       allWords, unlearned, todayLearned, gMap, params,
     });
+
+    // Anchor today's new-word target so completing today's reviews never shifts today's quota
+    const totalRemainingPool = unlearned.length + todayLearned;
+    const planSig = `${examDate}|${reviewBufferDays}|${daysLeftForNew}|${totalRemainingPool}`;
+    USER_STATE.dailyTargetByDeck = USER_STATE.dailyTargetByDeck || {};
+    USER_STATE.dailyTargetByDeck[deck.id] = USER_STATE.dailyTargetByDeck[deck.id] || {};
+    const cachedTarget = USER_STATE.dailyTargetByDeck[deck.id][today];
+    let stableTodayTarget = sched.todayTarget;
+    if (cachedTarget && cachedTarget.sig === planSig && typeof cachedTarget.target === "number") {
+      stableTodayTarget = cachedTarget.target;
+    } else if (daysLeftForNew > 0) {
+      USER_STATE.dailyTargetByDeck[deck.id][today] = { sig: planSig, target: sched.todayTarget };
+      saveState(false);
+    }
 
     // Due words for review (smooth early-pull in buffer phase across remaining days)
     const inBufferPhase = daysLeftForNew === 0;
@@ -509,16 +556,17 @@
     const earlyPullPool = [];
     allWords.forEach((w) => {
       const rec = USER_STATE.progress[w.id];
-      if (!isFullyLearned(rec) || rec.S >= 100) return;
+      if (!isFullyLearned(rec) || (rec.S >= 100 && Number(rec.interval || 0) >= 300)) return;
+      const effS = getEffectiveS(rec, today, examDate);
       if (rec.due <= today) {
         naturalDue.push(w);
-      } else if (inBufferPhase && rec.S < 85 && rec.due >= examDate) {
+      } else if (inBufferPhase && effS < 85 && rec.due >= examDate) {
         earlyPullPool.push(w);
       }
     });
 
-    naturalDue.sort((a, b) => (USER_STATE.progress[a.id]?.S ?? 0) - (USER_STATE.progress[b.id]?.S ?? 0));
-    earlyPullPool.sort((a, b) => (USER_STATE.progress[a.id]?.S ?? 0) - (USER_STATE.progress[b.id]?.S ?? 0));
+    naturalDue.sort((a, b) => getEffectiveS(USER_STATE.progress[a.id], today, examDate) - getEffectiveS(USER_STATE.progress[b.id], today, examDate));
+    earlyPullPool.sort((a, b) => getEffectiveS(USER_STATE.progress[a.id], today, examDate) - getEffectiveS(USER_STATE.progress[b.id], today, examDate));
     const bufferQuota = inBufferPhase && earlyPullPool.length
       ? Math.ceil(earlyPullPool.length / Math.max(1, daysToExam))
       : 0;
@@ -527,7 +575,7 @@
     const extraReviewPool = allWords
       .filter((w) => {
         const rec = USER_STATE.progress[w.id];
-        return isFullyLearned(rec) && rec.S < 100 && rec.due > today;
+        return isFullyLearned(rec) && !(rec.S >= 100 && Number(rec.interval || 0) >= 300) && rec.due > today;
       })
       .sort((a, b) => {
         const ra = USER_STATE.progress[a.id];
@@ -535,14 +583,14 @@
         const ta = ra.lastDate === today ? 1 : 0;
         const tb = rb.lastDate === today ? 1 : 0;
         if (ta !== tb) return ta - tb;
-        const sa = ra.S ?? 0;
-        const sb = rb.S ?? 0;
+        const sa = getEffectiveS(ra, today, examDate);
+        const sb = getEffectiveS(rb, today, examDate);
         if (sa !== sb) return sa - sb;
         return String(ra.due || "").localeCompare(String(rb.due || ""));
       });
 
     const learnedTotal = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id])).length;
-    const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && (USER_STATE.progress[w.id]?.S ?? 0) >= 85).length;
+    const masteredHigh = allWords.filter((w) => isFullyLearned(USER_STATE.progress[w.id]) && getEffectiveS(USER_STATE.progress[w.id], today, examDate) >= 85).length;
 
     return {
       deck,
@@ -551,7 +599,7 @@
       daysLeftForNew,
       inBufferPhase,
       todayLearned,
-      todayTarget: sched.todayTarget,
+      todayTarget: stableTodayTarget,
       todayEffort: sched.todayEffort,
       avgDailyEffort: sched.avgDailyEffort,
       forecast7: sched.forecast7,
@@ -964,11 +1012,12 @@
     const gMap = getGroupMap(deck.id);
     const hasSpelling = gMap.get(w?.group)?.spelling !== false;
     let rec = USER_STATE.progress[wid];
-    let prevS = rec ? rec.S : 0;
+    let prevS = rec ? getEffectiveS(rec, today, examDate) : 0;
 
     if (st.killed) {
       rec = {
         status: "mastered",
+        stability: 365,
         S: 100,
         streak: (rec?.streak || 0) + 1,
         lapses: rec?.lapses || 0,
@@ -985,10 +1034,13 @@
         USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
       }
     } else if (mode === "new") {
-      const S = scoreInitial(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint, hasSpelling);
-      const interval = calcInterval(S, daysToExam);
+      const tau = initialStability(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint, hasSpelling);
+      const spanToExam = Math.max(1, daysToExam);
+      const S = Number(clamp(retrievability(spanToExam, tau) * 100, 1, 99.9).toFixed(1));
+      const interval = calcIntervalFromStability(tau, daysToExam, S);
       rec = {
-        status: "learning",
+        status: S >= 85 ? "mastered" : "learning",
+        stability: tau,
         S,
         streak: st.meaningForgets === 0 && st.spellErrors === 0 && !st.usedHint ? 1 : 0,
         lapses: st.meaningForgets + st.spellErrors,
@@ -1004,12 +1056,12 @@
       USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
     } else {
       const passed = st.spellErrors === 0 && st.meaningForgets === 0;
-      rec = updateReviewScore(rec || { S: 35, streak: 0, lapses: 0, reps: 0 }, {
+      rec = updateReviewScore(rec || { stability: 2.5, S: 35, streak: 0, lapses: 0, reps: 0 }, {
         passed,
         fuzzy: st.meaningFuzzies > 0,
         spellErrors: st.spellErrors,
         usedHint: st.usedHint,
-      }, daysToExam);
+      }, daysToExam, examDate);
     }
 
     USER_STATE.progress[wid] = rec;
@@ -1363,7 +1415,7 @@
       const words = plan.allWords.filter((w) => w.group === g.id);
       const learned = words.filter((w) => isFullyLearned(USER_STATE.progress[w.id]));
       const avgS = learned.length
-        ? (learned.reduce((acc, w) => acc + (USER_STATE.progress[w.id]?.S || 0), 0) / learned.length).toFixed(1)
+        ? (learned.reduce((acc, w) => acc + getEffectiveS(USER_STATE.progress[w.id], plan.today, deck.examDate), 0) / learned.length).toFixed(1)
         : "0.0";
       const pct = words.length ? Math.round((learned.length / words.length) * 100) : 0;
       return `
@@ -1510,13 +1562,14 @@
     const pct = total ? Math.max(5, Math.round(((total - remaining) / total) * 100)) : 0;
     $("studyProgressBar").style.width = `${pct}%`;
 
+    const effS = isFullyLearned(rec) ? getEffectiveS(rec) : 0;
     const phraseTag = getPhraseBadgeText(w.word);
     const badgesHtml = `
       <span class="badge-tag">${escapeHtml(grp?.name || w.group)}</span>
       ${w.unit ? `<span class="badge-tag">${escapeHtml(w.unit)}</span>` : ""}
       ${w.cet6 ? `<span class="badge-tag">★六级</span>` : ""}
       ${phraseTag ? `<span class="badge-tag badge-phrase">${phraseTag}</span>` : ""}
-      ${rec ? `<span class="badge-tag ${sClass(rec.S)}">S=${rec.S}</span>` : `<span class="badge-tag">新词</span>`}
+      ${isFullyLearned(rec) ? `<span class="badge-tag ${sClass(effS)}">S=${effS}</span>` : `<span class="badge-tag">新词</span>`}
     `;
 
     if (!showSpelling) {
@@ -1580,10 +1633,11 @@
     const filtered = allWords.filter((w) => {
       if (gf !== "all" && w.group !== gf) return false;
       const rec = USER_STATE.progress[w.id];
+      const effS = isFullyLearned(rec) ? getEffectiveS(rec) : 0;
       if (sf === "new" && isFullyLearned(rec)) return false;
-      if (sf === "learning" && (!isFullyLearned(rec) || rec.S >= 85)) return false;
-      if (sf === "weak" && (!isFullyLearned(rec) || rec.S >= 50)) return false;
-      if (sf === "mastered" && (!isFullyLearned(rec) || rec.S < 85)) return false;
+      if (sf === "learning" && (!isFullyLearned(rec) || effS >= 85)) return false;
+      if (sf === "weak" && (!isFullyLearned(rec) || effS >= 50)) return false;
+      if (sf === "mastered" && (!isFullyLearned(rec) || effS < 85)) return false;
       if (sf === "lapsed" && (!rec || !rec.lapses)) return false;
       if (q && !w.word.toLowerCase().includes(q) && !w.zh.toLowerCase().includes(q)) return false;
       return true;
@@ -1595,8 +1649,9 @@
     $("wordList").innerHTML = slice.map((w) => {
       const rec = USER_STATE.progress[w.id];
       const grpName = gMap.get(w.group)?.name || w.group;
+      const effS = isFullyLearned(rec) ? getEffectiveS(rec) : 0;
       const sBadge = isFullyLearned(rec)
-        ? `<span class="badge-tag ${sClass(rec.S)}">S=${rec.S}</span>`
+        ? `<span class="badge-tag ${sClass(effS)}">S=${effS}</span>`
         : rec?.status === "meaning_done"
           ? `<span class="badge-tag s-mid">待拼写</span>`
           : `<span class="badge-tag">未学</span>`;
@@ -2125,8 +2180,8 @@
     $("btnPracticeWeak").addEventListener("click", () => {
       const weaks = getAllWords().filter((w) => {
         const rec = USER_STATE.progress[w.id];
-        return rec && rec.status !== "new" && (rec.S < 55 || rec.lapses > 0);
-      }).sort((a, b) => (USER_STATE.progress[a.id]?.S || 0) - (USER_STATE.progress[b.id]?.S || 0));
+        return isFullyLearned(rec) && (getEffectiveS(rec) < 55 || rec.lapses > 0);
+      }).sort((a, b) => getEffectiveS(USER_STATE.progress[a.id]) - getEffectiveS(USER_STATE.progress[b.id]));
       startReviewSession(weaks.slice(0, 25), "薄弱/错词专项");
     });
 

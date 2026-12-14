@@ -1,4 +1,4 @@
-const CACHE_NAME = "wordpulse-v22";
+const CACHE_NAME = "wordpulse-v23";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
