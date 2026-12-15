@@ -538,9 +538,8 @@
       allWords, unlearned, todayLearned, gMap, params,
     });
 
-    // Anchor today's new-word target so completing today's reviews never shifts today's quota
-    const totalRemainingPool = unlearned.length + todayLearned;
-    const planSig = `${examDate}|${reviewBufferDays}|${daysLeftForNew}|${totalRemainingPool}`;
+    // Anchor today's new-word target so completing reviews or mid-session progress never shifts today's quota
+    const planSig = `${examDate}|${reviewBufferDays}|${daysLeftForNew}|${inPlanWords.length}`;
     USER_STATE.dailyTargetByDeck = USER_STATE.dailyTargetByDeck || {};
     USER_STATE.dailyTargetByDeck[deck.id] = USER_STATE.dailyTargetByDeck[deck.id] || {};
     const cachedTarget = USER_STATE.dailyTargetByDeck[deck.id][today];
@@ -1029,6 +1028,10 @@
     const gMap = getGroupMap(deck.id);
     const hasSpelling = gMap.get(w?.group)?.spelling !== false;
     let rec = USER_STATE.progress[wid];
+    const wasLearned = isFullyLearned(rec);
+    const alreadyCountedThisSession = Boolean(
+      SESSION.completed.length && SESSION.completed[SESSION.completed.length - 1].word?.id === wid
+    );
     let prevS = rec ? getEffectiveS(rec, today, examDate) : 0;
 
     if (st.killed) {
@@ -1036,24 +1039,26 @@
         status: "mastered",
         stability: 365,
         S: 100,
-        streak: (rec?.streak || 0) + 1,
+        streak: alreadyCountedThisSession ? (rec?.streak || 1) : (rec?.streak || 0) + 1,
         lapses: rec?.lapses || 0,
-        reps: (rec?.reps || 0) + 1,
+        reps: alreadyCountedThisSession ? Math.max(1, rec?.reps || 1) : (rec?.reps || 0) + 1,
         interval: 365,
         lastDate: today,
         due: "2099-12-31",
         updatedAt: Date.now(),
       };
-      if (mode === "new") {
-        const deckId = w?.deckId || deck.id;
-        USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
-        USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
-        USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
-      } else {
-        const deckId = w?.deckId || deck.id;
-        USER_STATE.dailyReviewLogByDeck = USER_STATE.dailyReviewLogByDeck || {};
-        USER_STATE.dailyReviewLogByDeck[deckId] = USER_STATE.dailyReviewLogByDeck[deckId] || {};
-        USER_STATE.dailyReviewLogByDeck[deckId][today] = (USER_STATE.dailyReviewLogByDeck[deckId][today] || 0) + 1;
+      if (!alreadyCountedThisSession) {
+        if (mode === "new" && !wasLearned) {
+          const deckId = w?.deckId || deck.id;
+          USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
+          USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
+          USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
+        } else if (mode === "review") {
+          const deckId = w?.deckId || deck.id;
+          USER_STATE.dailyReviewLogByDeck = USER_STATE.dailyReviewLogByDeck || {};
+          USER_STATE.dailyReviewLogByDeck[deckId] = USER_STATE.dailyReviewLogByDeck[deckId] || {};
+          USER_STATE.dailyReviewLogByDeck[deckId][today] = (USER_STATE.dailyReviewLogByDeck[deckId][today] || 0) + 1;
+        }
       }
     } else if (mode === "new") {
       const tau = initialStability(st.meaningForgets, st.meaningFuzzies, st.spellErrors, st.usedHint, hasSpelling);
@@ -1072,10 +1077,12 @@
         due: addDays(today, interval),
         updatedAt: Date.now(),
       };
-      const deckId = w?.deckId || deck.id;
-      USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
-      USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
-      USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
+      if (!wasLearned) {
+        const deckId = w?.deckId || deck.id;
+        USER_STATE.dailyLog[today] = (USER_STATE.dailyLog[today] || 0) + 1;
+        USER_STATE.dailyLogByDeck[deckId] = USER_STATE.dailyLogByDeck[deckId] || {};
+        USER_STATE.dailyLogByDeck[deckId][today] = (USER_STATE.dailyLogByDeck[deckId][today] || 0) + 1;
+      }
     } else {
       const passed = st.spellErrors === 0 && st.meaningForgets === 0;
       rec = updateReviewScore(rec || { stability: 2.5, S: 35, streak: 0, lapses: 0, reps: 0 }, {
@@ -1091,7 +1098,11 @@
     }
 
     USER_STATE.progress[wid] = rec;
-    SESSION.completed.push({ word: w, prevS, newS: rec.S, interval: rec.interval, killed: st.killed });
+    if (alreadyCountedThisSession) {
+      SESSION.completed[SESSION.completed.length - 1] = { word: w, prevS, newS: rec.S, interval: rec.interval, killed: st.killed };
+    } else {
+      SESSION.completed.push({ word: w, prevS, newS: rec.S, interval: rec.interval, killed: st.killed });
+    }
     saveState(true);
     return rec;
   }
@@ -1353,7 +1364,9 @@
     $("homeDateTitle").textContent = `${plan.today} · 今日任务`;
 
     $("homeTodayDone").textContent = plan.todayLearned;
-    $("homeTodayTarget").textContent = plan.todayTarget;
+    $("homeTodayTarget").textContent = plan.todayTarget > 0 && plan.todayLearned > plan.todayTarget
+      ? `${plan.todayTarget} · 超额 +${plan.todayLearned - plan.todayTarget}`
+      : plan.todayTarget;
     $("homePlanHint").textContent = plan.inBufferPhase
       ? "纯复习期不再排新词"
       : `距纯复习期 ${plan.daysLeftForNew} 天 · 尚余 ${plan.remainingUnlearned} 新词` + (plan.meaningDoneCount > 0 ? ` · ${plan.meaningDoneCount} 词待拼写` : "");
@@ -1865,6 +1878,16 @@
       merged.dailyReviewLogByDeck[did] = merged.dailyReviewLogByDeck[did] || {};
       for (const [dt, cnt] of Object.entries(dMap || {})) {
         merged.dailyReviewLogByDeck[did][dt] = Math.max(merged.dailyReviewLogByDeck[did][dt] || 0, cnt);
+      }
+    }
+    merged.dailyTargetByDeck = merged.dailyTargetByDeck || {};
+    const rTgtByDeck = remote.dailyTargetByDeck || {};
+    for (const [did, dMap] of Object.entries(rTgtByDeck)) {
+      merged.dailyTargetByDeck[did] = merged.dailyTargetByDeck[did] || {};
+      for (const [dt, obj] of Object.entries(dMap || {})) {
+        if (!merged.dailyTargetByDeck[did][dt] && obj) {
+          merged.dailyTargetByDeck[did][dt] = obj;
+        }
       }
     }
     return merged;
