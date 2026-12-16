@@ -58,9 +58,12 @@
   const $ = (id) => document.getElementById(id);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
-  /* ========== Date & Math Helpers ========== */
+  /* ========== Date & Math Helpers (5:00 AM daily rollover) ========== */
+  const DAY_RESET_HOUR = 5;
+
   function todayStr(offsetDays = 0) {
     const d = new Date();
+    d.setHours(d.getHours() - DAY_RESET_HOUR);
     d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() + offsetDays);
     const y = d.getFullYear();
